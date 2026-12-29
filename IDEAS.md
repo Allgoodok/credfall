@@ -14,3 +14,8 @@ Things noticed while building that are not in the plan. None is built.
 ## Output
 
 - Group hosts that share a key and a jump host, for configs with hundreds of servers.
+- Show a key listed in `authorized_keys` as opening this laptop too. Today it is a note under the key.
+- A flag to choose colour, for output piped into a pager.
+- Give each name hidden as secret-shaped a number, so that two hidden roles in one account stay two roles.
+- Say which GitHub tokens belong to the same user, without claiming they open the same things.
+- Follow a `ProxyCommand` of the form `ssh -W %h:%p HOST` as a jump host. Today such a server is counted as direct, with a sentence that says so.

@@ -333,6 +333,11 @@ func (r *Reader) Glob(pattern string) (matches []string, wentOutside bool) {
 		}
 		entries, err := os.ReadDir(real)
 		if err != nil {
+			// A folder that can't be listed may hold files the pattern
+			// names. A file where a folder was expected holds none.
+			if errors.Is(err, fs.ErrPermission) {
+				r.AddProblem(base, 0, "a folder that can't be listed: no permission")
+			}
 			return
 		}
 		for _, e := range entries {

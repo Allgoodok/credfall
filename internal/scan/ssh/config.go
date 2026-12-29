@@ -22,6 +22,10 @@ const (
 	maxWork = 300_000_000
 	// maxName is the longest host name that is read. DNS allows 253.
 	maxName = 255
+	// maxJumps is how many jump hosts are followed on the way to one host.
+	// Without a limit, one line that names a thousand hops for every host
+	// gives a million links.
+	maxJumps = 16
 )
 
 // directive is one line of an SSH config file. Nothing in it is ever run.
@@ -433,6 +437,9 @@ type named struct {
 	path     string
 	line     int
 	fromJump bool
+	// before holds, for a host known only as a hop in a ProxyJump list, the
+	// hops that come before it. It is reached only through them.
+	before []string
 }
 
 // patternBlock is a Host line made only of wildcard patterns, other than a

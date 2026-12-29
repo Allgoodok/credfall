@@ -46,6 +46,28 @@ jobs:
         run: go test -run '^$' -fuzz FuzzParse -fuzztime 15s ./internal/scan/ini/
       - name: Fuzz the SSH config reader briefly
         run: go test -run '^$' -fuzz FuzzConfig -fuzztime 15s ./internal/scan/ssh/
+      - name: Fuzz the way from an SSH config to the output briefly
+        run: go test -run '^$' -fuzz FuzzConfigToOutput -fuzztime 15s ./internal/render/text/
+
+  # Blocker 4: run the program under strace and check that a scan creates no
+  # internet socket. strace exists on Linux only.
+  no-connections:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install strace
+        run: command -v strace || (sudo apt-get update && sudo apt-get install -y strace)
+      - name: Scan under strace
+        run: go test -count=1 -v -run 'TestBlocker4|TestInternetCalls' ./cmd/credfall/
+        env:
+          # Without strace the test fails. It never skips here.
+          CREDFALL_NEED_STRACE: "1"
 
   # Known vulnerabilities in the dependencies and the Go standard library,
   # from Go's own database.

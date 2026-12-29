@@ -108,6 +108,26 @@ func TestLimits(t *testing.T) {
 	wantProblem(t, r, manyLines, "more than 10,000 lines")
 }
 
+// A folder that a pattern names and that can't be listed becomes a line
+// under "Couldn't check" too.
+func TestUnlistableFolderIsNeverSkippedSilently(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("the administrator can list every folder")
+	}
+	h := testhome.New(t)
+	dir := h.Mkdir(".ssh/conf.d")
+	h.Write(".ssh/conf.d/work", []byte("Host work\n"))
+	if err := os.Chmod(dir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	r := reader(h, true)
+	if matches, _ := r.Glob(filepath.Join(dir, "*")); len(matches) != 0 {
+		t.Errorf("matches: %v", matches)
+	}
+	wantProblem(t, r, dir, "can't be listed")
+}
+
 // A file that can't be read becomes a line under "Couldn't check".
 func TestUnreadableFileIsNeverSkippedSilently(t *testing.T) {
 	if os.Geteuid() == 0 {

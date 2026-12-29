@@ -1,4 +1,4 @@
-package text
+package clean
 
 import (
 	"strings"
@@ -23,13 +23,13 @@ func TestCleanEscapesControlCharacters(t *testing.T) {
 		"<script>alert(1)</script>":  "<script>alert(1)</script>",
 	}
 	for in, want := range cases {
-		got := Clean(in)
+		got := Text(in)
 		if got != want {
-			t.Errorf("Clean(%q) = %q, want %q", in, got, want)
+			t.Errorf("Text(%q) = %q, want %q", in, got, want)
 		}
 		for _, r := range got {
 			if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-				t.Errorf("Clean(%q) still holds control character %U", in, r)
+				t.Errorf("Text(%q) still holds control character %U", in, r)
 			}
 		}
 	}

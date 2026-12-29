@@ -1,5 +1,5 @@
-// Package text prints results in the terminal.
-package text
+// Package clean makes names and paths fit to show.
+package clean
 
 import (
 	"fmt"
@@ -9,10 +9,10 @@ import (
 	"unicode/utf8"
 )
 
-// Clean makes a name safe to print. File names and settings can hold terminal
+// Text makes a name safe to print. File names and settings can hold terminal
 // control codes, so every control character is escaped. So are invisible
 // formatting characters, which can reorder or hide text.
-func Clean(s string) string {
+func Text(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
@@ -39,8 +39,8 @@ func Path(home, path string) string {
 			if rel == "." {
 				return "~"
 			}
-			return Clean("~/" + filepath.ToSlash(rel))
+			return Text("~/" + filepath.ToSlash(rel))
 		}
 	}
-	return Clean(path)
+	return Text(path)
 }

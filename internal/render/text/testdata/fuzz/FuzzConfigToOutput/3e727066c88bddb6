@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("Host a\n  ProxyJump b\n  IdentithFile ~/.ssy/k\nHost b\n  ProxyJump a\n  IdentityFile ~/.ssh/k\n")

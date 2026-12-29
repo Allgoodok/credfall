@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/Allgoodok/credfall/internal/render/text"
+	"github.com/Allgoodok/credfall/internal/report"
 	"github.com/Allgoodok/credfall/internal/scan"
 	"github.com/Allgoodok/credfall/internal/scan/finders"
+	"github.com/Allgoodok/credfall/internal/share"
 	"github.com/Allgoodok/credfall/internal/testhome"
 )
 
@@ -409,6 +411,10 @@ func TestBlocker1NoSecretIsEverPrinted(t *testing.T) {
 		{"scan", "--home", l.Dir, "--verbose"},
 		{"--home", l.Dir},
 		{"--home=" + l.Dir, "--verbose"},
+		{"scan", "--home", l.Dir, "--json"},
+		{"scan", "--home", l.Dir, "--share"},
+		{"scan", "--home", l.Dir, "--share", "--verbose"},
+		{"--home", l.Dir, "--share", "--json"},
 		{"version"},
 		{"help"},
 		{"scan", "--home", l.Dir, "--no-such-flag"},
@@ -419,7 +425,7 @@ func TestBlocker1NoSecretIsEverPrinted(t *testing.T) {
 	for _, args := range commands {
 		_, out, errOut := credfall(t, args...)
 		l.check(t, "credfall "+args[0], out+errOut)
-		if len(args) == 4 && args[3] == "--verbose" {
+		if len(args) == 4 && args[1] == "--home" && args[3] == "--verbose" {
 			scanOutput = out
 		}
 	}
@@ -427,7 +433,8 @@ func TestBlocker1NoSecretIsEverPrinted(t *testing.T) {
 	// The test proves nothing unless the files were read. Each of these
 	// lines comes from one of the places a secret sits in.
 	for _, want := range []string{
-		"Found 42 credentials on this laptop: 14 AWS, 21 GitHub, 7 SSH.",
+		// 14 AWS, 21 GitHub and 7 SSH credentials.
+		"  42 credentials  →  at least 49 things they open  →  5 lead further\n",
 		`profile "default"`, `profile "in-config"`, `profile "swapped"`, `profile "binary"`,
 		`temporary key saved by "aws login"`, "temporary key saved by the AWS CLI",
 		`AWS SSO sign-in "corp" (acme.awsapps.com)`, "AWS SSO sign-in (old.awsapps.com): expired",
@@ -492,30 +499,47 @@ func TestBlocker1NoSecretFromTheEnvironmentIsPrinted(t *testing.T) {
 	used := [][]string{
 		{"the environment (AWS_ACCESS_KEY_ID)", "the environment (GH_TOKEN)", "the environment (GITHUB_TOKEN)", "temporary key in the environment"},
 		{"key in the environment (AWS_ACCESS_KEY_ID)", "GitHub token of an unrecognised kind\n     in the environment (GH_TOKEN)", "GitHub old-style token\n     in the environment (GITHUB_TOKEN)"},
-		{`profile "moved-creds"`, `profile "moved-config"`, "account 7777…9999\n", "for moved.example.com, user moved-gh", "for github.com, user moved-git"},
+		{`profile "moved-creds"`, `profile "moved-config"`, "logs in to account 7777…9999 (", "for moved.example.com, user moved-gh", "for github.com, user moved-git"},
 		{`profile "profile in-config"`, "~/.aws/sso/cache/hosts.yml", "~/.ssh/git/credentials"},
 	}
 	for i, env := range environments {
 		res := finders.Run(scan.Home{Dir: l.Dir, Env: env, Confined: true}, time.Now())
-		for _, opts := range []text.Options{{}, {Verbose: true}, {Verbose: true, Color: true}} {
-			var out bytes.Buffer
-			text.List(&out, res, opts)
-			l.check(t, fmt.Sprintf("environment %d, list %+v", i, opts), out.String())
-			if opts.Color {
-				// Colour is checked for leaks above. The lines below
-				// are compared with the plain text.
-				continue
+		// Each way of showing the result, with real names and with the
+		// names replaced for sharing.
+		for _, shared := range []bool{false, true} {
+			rep := report.Build(res)
+			if shared {
+				rep = report.Replaced(rep, report.Build(share.Apply(res)))
 			}
-			// The test proves nothing unless each variable was acted on.
-			for _, want := range used[i] {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("environment %d: the output lacks %q", i, want)
+			for _, opts := range []text.Options{{}, {Verbose: true}, {Verbose: true, Color: true}} {
+				var out bytes.Buffer
+				text.Print(&out, rep, opts)
+				l.check(t, fmt.Sprintf("environment %d, shared %v, text %+v", i, shared, opts), out.String())
+				if opts.Color || shared {
+					// These are checked for leaks above. The lines below
+					// are compared with the plain text.
+					continue
+				}
+				// The test proves nothing unless each variable was acted on.
+				for _, want := range used[i] {
+					if !strings.Contains(out.String(), want) {
+						t.Errorf("environment %d: the output lacks %q", i, want)
+					}
 				}
 			}
+			var out bytes.Buffer
+			if err := text.JSON(&out, rep); err != nil {
+				t.Fatalf("the report can't be written as JSON: %v", err)
+			}
+			l.check(t, fmt.Sprintf("environment %d, shared %v, --json", i, shared), out.String())
+			// The report itself must hold no secret, however it is printed.
+			// This is what the picture will be built from.
+			l.check(t, fmt.Sprintf("environment %d, shared %v, report %%+v", i, shared), fmt.Sprintf("%+v", rep))
+			l.check(t, fmt.Sprintf("environment %d, shared %v, report %%#v", i, shared), fmt.Sprintf("%#v", rep))
 		}
 
 		// What the finders return must hold no secret either, however it is
-		// printed. This is what --json and the picture will be built from.
+		// printed.
 		l.check(t, fmt.Sprintf("environment %d, %%+v", i), fmt.Sprintf("%+v", res))
 		l.check(t, fmt.Sprintf("environment %d, %%#v", i), fmt.Sprintf("%#v", res))
 		data, err := json.Marshal(res)

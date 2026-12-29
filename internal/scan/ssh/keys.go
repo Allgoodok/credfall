@@ -3,6 +3,7 @@
 package ssh
 
 import (
+	"net/netip"
 	"path/filepath"
 	"strings"
 
@@ -52,11 +53,22 @@ type Host struct {
 	// Jumps are the hosts in ProxyJump, first hop first. To reach this
 	// host, each of them must be passed through.
 	Jumps []string
+	// Via holds, for each entry of Jumps, the index of that jump host in
+	// Result.Hosts, or -1 if it was not read. Names can't be used to look a
+	// jump host up: two names that are hidden look the same.
+	Via []int
 	// GitHub is true when the host is GitHub. It then stands for a GitHub
 	// identity with unknown reach, not for a server.
 	GitHub bool
 	// Pattern is true when Alias is a wildcard pattern and not one server.
 	Pattern bool
+	// Local is true when the name means something only from where the
+	// connection is made: a private address, or a name with no domain.
+	Local bool
+	// WayUnknown is true when the way to the host could not be followed: a
+	// ProxyCommand, a ProxyJump that couldn't be worked out, or one with too
+	// many hops. The host may not be reachable directly.
+	WayUnknown bool
 	// FromJump is true when the host is not named on a Host line and is
 	// known only because another host jumps through it.
 	FromJump bool
@@ -165,6 +177,10 @@ func Find(r *scan.Reader) Result {
 	res.Subfolders = r.Subdirs(f.sshDir)
 
 	seen := map[string]bool{}
+	// index says where each name is in res.Hosts. jumpsOf holds the jump
+	// hosts of each, as written.
+	index := map[string]int{}
+	var jumpsOf [][]string
 	var queue []named
 	if f.cfg.root != nil {
 		queue = f.cfg.names()
@@ -191,11 +207,22 @@ func Find(r *scan.Reader) Result {
 			break
 		}
 		res.Hosts = append(res.Hosts, host)
+		index[n.name] = len(res.Hosts) - 1
+		jumpsOf = append(jumpsOf, jumps)
 		// A jump host that no Host line names is still a host to reach.
-		for _, j := range jumps {
+		for k, j := range jumps {
 			if !seen[j] && len(j) <= maxName {
-				queue = append(queue, named{name: j, path: n.path, line: n.line, fromJump: true})
+				queue = append(queue, named{name: j, path: n.path, line: n.line, fromJump: true, before: jumps[:k]})
 			}
+		}
+	}
+	for i, jumps := range jumpsOf {
+		for _, j := range jumps {
+			at, ok := index[j]
+			if !ok {
+				at = -1
+			}
+			res.Hosts[i].Via = append(res.Hosts[i].Via, at)
 		}
 	}
 	for _, p := range f.cfg.patternBlocks() {
@@ -316,27 +343,55 @@ func (f *finder) host(n named) (Host, []string) {
 		Line:     n.line,
 		FromJump: n.fromJump,
 		GitHub:   isGitHubHost(hostName),
+		Local:    localName(hostName),
 	}
 	if isPort(s.port) {
 		h.Port = s.port
 	}
 	var jumps []string
-	for _, j := range jumpHosts(s.proxyJump) {
+	add := func(j string) {
+		for _, have := range jumps {
+			if have == j {
+				return
+			}
+		}
+		// A default such as "Host *" can name a host as its own jump.
+		if j == n.name {
+			return
+		}
+		if len(jumps) == maxJumps {
+			if !h.WayUnknown {
+				f.r.AddProblem(n.path, n.line, "ProxyJump names more than 16 hosts; only the first 16 are followed")
+			}
+			h.WayUnknown = true
+			return
+		}
+		jumps = append(jumps, j)
+		h.Jumps = append(h.Jumps, secret.Name(j))
+	}
+	// A host known only as a hop in a ProxyJump list is reached through
+	// the hops before it. ssh passes them to the hop on its command line,
+	// where they win over any ProxyJump the config sets for it.
+	for _, j := range n.before {
+		add(j)
+	}
+	own := jumpHosts(s.proxyJump)
+	if len(n.before) > 0 {
+		own = nil
+	}
+	for _, j := range own {
 		j = strings.ReplaceAll(j, "%%", "\x00")
 		j = strings.ReplaceAll(strings.ReplaceAll(j, "%h", hostName), "%n", n.name)
 		if strings.Contains(j, "%") {
 			f.r.AddProblem(n.path, n.line, "ProxyJump uses a token that isn't resolved")
+			h.WayUnknown = true
 			continue
 		}
-		j = strings.ReplaceAll(j, "\x00", "%")
-		// A default such as "Host *" can name a host as its own jump.
-		if j != n.name {
-			jumps = append(jumps, j)
-			h.Jumps = append(h.Jumps, secret.Name(j))
-		}
+		add(strings.ReplaceAll(j, "\x00", "%"))
 	}
-	if s.proxyCommand {
+	if s.proxyCommand && len(n.before) == 0 {
 		f.r.AddProblem(n.path, n.line, "this host is reached through a ProxyCommand, which is never run")
+		h.WayUnknown = true
 	}
 
 	for _, id := range s.identities {
@@ -394,4 +449,23 @@ func (f *finder) identity(id identity, hostName, user string) (KeyUse, bool) {
 		return KeyUse{}, false
 	}
 	return KeyUse{File: f.files[i].Path, State: state, Path: id.path, Line: id.line}, true
+}
+
+// localName reports whether a host name means something only from where the
+// connection is made: a private or local address, or a name with no domain.
+// Two bastions can each have a "10.0.0.5" or a "db" behind them.
+func localName(name string) bool {
+	name = strings.ToLower(name)
+	if addr, err := netip.ParseAddr(name); err == nil {
+		return addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsUnspecified()
+	}
+	if !strings.Contains(name, ".") || name == "localhost" {
+		return true
+	}
+	for _, suffix := range []string{".localhost", ".local", ".internal", ".lan", ".home.arpa"} {
+		if strings.HasSuffix(name, suffix) {
+			return true
+		}
+	}
+	return false
 }

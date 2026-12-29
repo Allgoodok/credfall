@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"strings"
@@ -28,6 +29,17 @@ func mustScan(t *testing.T, h *testhome.Home, extra ...string) string {
 	if code != exitOK {
 		t.Fatalf("scan exited with %d: %s", code, errOut)
 	}
+	// --json warns that what it prints is sensitive, and says so on stderr,
+	// so that the JSON on stdout stays clean.
+	warned := strings.Contains(errOut, "Treat it as sensitive.\n")
+	asJSON := false
+	for _, arg := range extra {
+		asJSON = asJSON || arg == "--json"
+	}
+	if warned != asJSON {
+		t.Errorf("--json %v, warning %v", asJSON, warned)
+	}
+	errOut = strings.Replace(errOut, jsonWarning, "", 1)
 	if errOut != "" && !strings.Contains(errOut, "administrator") {
 		t.Errorf("scan wrote to stderr: %s", errOut)
 	}
@@ -55,7 +67,7 @@ func TestBlocker2PublicKeysAreNotCredentials(t *testing.T) {
 	if !strings.Contains(out, "No usable AWS, GitHub or SSH keys found in the standard places.") {
 		t.Errorf("public material was reported as a credential:\n%s", out)
 	}
-	if strings.Contains(out, "Found ") || strings.Contains(out, "SSH key ") {
+	if strings.Contains(out, "If someone got into this laptop") || strings.Contains(out, " credential") || strings.Contains(out, "SSH key ") {
 		t.Errorf("a count of private keys was printed:\n%s", out)
 	}
 	if strings.Contains(out, "COULDN'T CHECK") {
@@ -81,7 +93,7 @@ func TestBlocker3MisnamedPrivateKeyIsFound(t *testing.T) {
 	h.WriteMode(".ssh/id_rsa.pub", k.OpenSSH(t), 0o644)
 
 	out := mustScan(t, h)
-	if !strings.Contains(out, "Found 1 credential on this laptop: 1 SSH.\n") || !strings.Contains(out, "~/.ssh/id_rsa.pub") {
+	if !strings.Contains(out, "  1 credential  →  at least 1 thing it opens\n") || !strings.Contains(out, "~/.ssh/id_rsa.pub") {
 		t.Errorf("the private key named id_rsa.pub was not found:\n%s", out)
 	}
 	if !strings.Contains(out, k.Fingerprint) || !strings.Contains(out, "no passphrase") {
@@ -142,6 +154,9 @@ func TestBlocker6NothingIsChanged(t *testing.T) {
 		{"scan", "--home", h.Dir, "--verbose"},
 		{"--home", h.Dir},
 		{"--home=" + h.Dir, "--verbose"},
+		{"scan", "--home", h.Dir, "--json"},
+		{"scan", "--home", h.Dir, "--share"},
+		{"--home", h.Dir, "--share", "--json", "--verbose"},
 		{"version"},
 		{"help"},
 		{"scan", "--home", h.Dir, "--no-such-flag"},
@@ -168,7 +183,11 @@ func TestScanOfRichHome(t *testing.T) {
 		// credentials remain: Ed25519, RSA, DSA, the ECDSA key in PuTTY
 		// form, the same ECDSA key paired only by guess, and the encrypted
 		// file nothing identifies.
-		"Found 6 credentials on this laptop: 6 SSH.\n",
+		// Only the Ed25519 key is named by the config. Each of the other five
+		// opens something that can't be seen, which counts as one thing.
+		"  6 credentials  →  at least 6 things they open\n",
+		"CUT THIS FIRST\n  SSH key ~/.ssh/id_ed25519. Best cut from what we can see: without it, 1 of the 6 things above can't be reached.\n  5 other keys protect as many.",
+		"UNKNOWN REACH\n  5 keys have unknown reach and may matter more than this shows: SSH key ~/.ssh/encrypted.p8; SSH key ~/.ssh/id_rsa; SSH key ~/.ssh/legacy_dsa; SSH key ~/.ssh/putty.ppk; SSH key ~/.ssh/work.\n",
 		// Ed25519 in three formats and through a link is one credential.
 		"SSH key ~/.ssh/id_ed25519\n",
 		"same key also at ~/.ssh/id_ed25519.copy",
@@ -194,7 +213,7 @@ func TestScanOfRichHome(t *testing.T) {
 		"known_hosts lists 1 server key.",
 		"Checked: ~/.aws/credentials, ~/.ssh\n",
 		// The config names the Ed25519 key for the bastion.
-		"opens bastion.example.com (alias bastion) (configured: ~/.ssh/config line 3)",
+		"     └─ opens bastion.example.com (alias bastion) (configured: ~/.ssh/config line 3)\n",
 		"No connections were made. No key values are shown or saved.",
 	} {
 		if !strings.Contains(out, want) {
@@ -216,7 +235,7 @@ func TestBrokenInputDoesNotStopTheScan(t *testing.T) {
 	h.Write(".ssh/z-good", k.OpenSSH(t))
 
 	out := mustScan(t, h)
-	if !strings.Contains(out, "Found 1 credential on this laptop: 1 SSH.\n") || !strings.Contains(out, "~/.ssh/z-good") {
+	if !strings.Contains(out, "  1 credential  →  at least 1 thing it opens\n") || !strings.Contains(out, "~/.ssh/z-good") {
 		t.Errorf("the good key was lost:\n%s", out)
 	}
 	if !strings.Contains(out, "~/.ssh/a-broken line 1") || !strings.Contains(out, "~/.ssh/c-huge: larger than 1 MB") {
@@ -244,6 +263,28 @@ func TestHostileNamesAreEscaped(t *testing.T) {
 			t.Errorf("output lacks the escaped name %q:\n%s", want, out)
 		}
 	}
+
+	// The same holds for --json. The names are cleaned before they go in,
+	// so they come out escaped the same way, and markup is escaped again.
+	js := mustScan(t, h, "--json")
+	for _, bad := range []string{"\x1b", "\x07", "<script>", `\u001b`, `\u0007`} {
+		if strings.Contains(js, bad) {
+			t.Errorf("a control character or markup reached the JSON: %q", bad)
+		}
+	}
+	var doc struct {
+		Nodes []struct{ Label string }
+	}
+	if err := json.Unmarshal([]byte(js), &doc); err != nil {
+		t.Fatalf("the JSON can't be read: %v", err)
+	}
+	found := false
+	for _, n := range doc.Nodes {
+		found = found || n.Label == `SSH key ~/.ssh/evil\x1b[31mred\x07<script>alert(1)<script>\x0anew-line.pem`
+	}
+	if !found {
+		t.Errorf("the JSON lacks the escaped name:\n%s", js)
+	}
 }
 
 // No piece of any private key file may appear in what is printed. The full
@@ -251,7 +292,7 @@ func TestHostileNamesAreEscaped(t *testing.T) {
 func TestNoKeyBytesInOutput(t *testing.T) {
 	h, files := richHome(t)
 	var printed string
-	for _, args := range [][]string{{"scan", "--home", h.Dir}, {"scan", "--home", h.Dir, "--verbose"}} {
+	for _, args := range [][]string{{"scan", "--home", h.Dir}, {"scan", "--home", h.Dir, "--verbose"}, {"scan", "--home", h.Dir, "--json"}, {"scan", "--home", h.Dir, "--share", "--verbose"}} {
 		_, out, errOut := credfall(t, args...)
 		printed += out + errOut
 	}
@@ -400,7 +441,7 @@ func TestColourOnlyOnATerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(written, []byte("Found 1 credential on this laptop: 1 SSH.")) || bytes.ContainsRune(written, '\x1b') {
+	if !bytes.Contains(written, []byte("  1 credential  →  at least 1 thing it opens\n")) || bytes.ContainsRune(written, '\x1b') {
 		t.Errorf("output to a file:\n%q", written)
 	}
 }

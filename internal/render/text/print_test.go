@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Allgoodok/credfall/internal/render/text"
+	"github.com/Allgoodok/credfall/internal/report"
 	"github.com/Allgoodok/credfall/internal/scan"
 	"github.com/Allgoodok/credfall/internal/scan/finders"
 	"github.com/Allgoodok/credfall/internal/testhome"
@@ -17,23 +18,24 @@ import (
 var now = time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
 
 // colourCode matches the terminal codes the printer writes, and no others:
-// bold, bold cyan, yellow, faint, and the code that ends each of them.
-var colourCode = regexp.MustCompile(`\x1b\[(0|1|1;36|33|2)m`)
+// bold, bold cyan, bold red, yellow, faint, and the code that ends each of
+// them.
+var colourCode = regexp.MustCompile(`\x1b\[(0|1|1;36|1;31|33|2)m`)
 
-func list(t *testing.T, h *testhome.Home, env map[string]string, verbose bool) string {
+func show(t *testing.T, h *testhome.Home, env map[string]string, verbose bool) string {
 	t.Helper()
 	if env == nil {
 		env = map[string]string{}
 	}
 	var out bytes.Buffer
-	res := finders.Run(scan.Home{Dir: h.Dir, Env: env, Confined: true}, now)
-	text.List(&out, res, text.Options{Verbose: verbose})
+	rep := report.Build(finders.Run(scan.Home{Dir: h.Dir, Env: env, Confined: true}, now))
+	text.Print(&out, rep, text.Options{Verbose: verbose})
 
 	// Colour changes nothing but the colour: with the codes taken out, the
 	// coloured result is the plain one, byte for byte. So everything the
 	// other tests show for the plain text holds for the coloured text.
 	var coloured bytes.Buffer
-	text.List(&coloured, res, text.Options{Verbose: verbose, Color: true})
+	text.Print(&coloured, rep, text.Options{Verbose: verbose, Color: true})
 	if stripped := colourCode.ReplaceAllString(coloured.String(), ""); stripped != out.String() {
 		t.Errorf("the coloured result differs from the plain one:\n%q\n--- plain ---\n%q", stripped, out.String())
 	}
@@ -64,7 +66,7 @@ func awsPair(t *testing.T, prefix string) string {
 
 // Every kind of AWS line: where a key is, what it can become, what can't be
 // used and what couldn't be checked.
-func TestListAWS(t *testing.T) {
+func TestPrintAWS(t *testing.T) {
 	h := testhome.New(t)
 	var config strings.Builder
 	for i := 1; i <= 12; i++ {
@@ -99,29 +101,39 @@ credential_process = /usr/local/bin/get-keys
 	h.Write(".aws/cli/cache/c.json", []byte(`{"Credentials":{"AccessKeyId":"`+testhome.AWSKeyID(t, "ASIA", testhome.AcmeAccount)+`","SecretAccessKey":"`+testhome.AWSSecret(t)+`","SessionToken":"`+testhome.Unique(t, 80)+`","Expiration":"2026-12-29T11:00:00Z"}}`))
 
 	env := map[string]string{"AWS_ACCESS_KEY_ID": testhome.AWSKeyID(t, "AKIA", testhome.AcmeStagingAccount), "AWS_SECRET_ACCESS_KEY": testhome.AWSSecret(t)}
-	out := list(t, h, env, true)
+	out := show(t, h, env, true)
 	expect(t, out,
 		// base, other, the key in the environment, the valid sign-in, and
 		// the expired sign-in and login that can be renewed without the
 		// user. The temporary key with no token, and the expired ones that
 		// nothing can renew, don't count.
-		"Found 6 credentials on this laptop: 6 AWS.\n",
+		// 25 for "base" (its own unknown, 12 roles and what each may do),
+		// 5 for "other", 1 each for the key in the environment and the
+		// login, 5 for the valid sign-in and 1 for the renewable one. The
+		// 16 roles each lead on to an unknown.
+		"  6 credentials  →  at least 38 things they open  →  16 lead further\n",
 		`temporary key saved by "aws login" in ~/.aws/login/cache/`,
 		"expired 29 December 2026 09:30 UTC, but the refresh token stored beside it may still renew it without the user\n",
 		"AWS SSO sign-in (third.awsapps.com)\n     saved in ~/.aws/sso/cache/d.json. Its access token expired 29 December 2026 08:00 UTC, but the refresh token stored beside it may still renew it without the user\n",
 		`profile "base"`+"\n",
 		`can become role Role1 in account 4444…6666 (configured: profile "role-1", ~/.aws/config line 2)`+"\n",
-		`can become role Role10 in account 4444…6666`,
-		"     and 2 more\n",
+		// Ten destinations are listed for one credential: five roles, and
+		// what each may do. The other 15 are counted.
+		"└─ can become role Role5 in account 4444…6666 (configured: profile \"role-5\", ~/.aws/config line 14)\n           └─ ?  what it opens: unknown offline\n     and 15 more\n",
 		`can become role Admin in account 1111…3333 (configured: profile "needs-mfa", ~/.aws/config line 38). MFA is set locally; the role may not enforce it`+"\n",
-		`can become role Audit in account 7777…9999 through role Admin (configured: profile "second-hop", ~/.aws/config line 42)`+"\n",
+		// A role reached through another role is listed under it.
+		"        │  ├─ ?  what it opens: unknown offline\n        │  └─ can become role Audit in account 7777…9999 (configured: profile \"second-hop\", ~/.aws/config line 42)\n",
 		"long-term key in the environment (AWS_ACCESS_KEY_ID)\n",
-		"account 4444…6666 (guessed from the key ID)\n",
+		"└─ logs in to account 4444…6666 (guessed: worked out from the key ID)\n        └─ ?  what it opens: unknown offline\n",
 		`AWS SSO sign-in "corp" (acme.awsapps.com)`+"\n",
 		"saved in ~/.aws/sso/cache/a.json, valid until 29 December 2026 20:00 UTC\n",
 		`opens at least role Developer in account 1111…3333 (configured: profile "dev", ~/.aws/config line 48)`+"\n",
-		`can become role Ops in account 7777…9999 through role Developer (configured: profile "through-sso", ~/.aws/config line 51)`+"\n",
-		"the sign-in may allow more than the config lists\n",
+		"     │  └─ can become role Ops in account 7777…9999 (configured: profile \"through-sso\", ~/.aws/config line 51)\n",
+		"     └─ ?  the sign-in may allow more than the config lists\n",
+		"CUT THIS FIRST\n  AWS key AKIA",
+		`, profile "base". Best cut from what we can see: without it, at least 25 of the 38 things above can't be reached.`+"\n  Better: replace the stored key with a short-lived sign-in such as AWS SSO, then revoke the old key in AWS.\n",
+		"UNKNOWN REACH\n  3 keys have unknown reach and may matter more than this shows: AWS key AKIA",
+		"; AWS SSO sign-in (third.awsapps.com).\n",
 		"NOT USABLE\n",
 		`, profile "stale": a temporary key with no session token`+"\n",
 		": expired\n",
@@ -131,7 +143,7 @@ credential_process = /usr/local/bin/get-keys
 		"Ignored 1 documentation example or placeholder.\n",
 		"Ignored 1 incomplete AWS key pair. A key ID alone is an identifier, not a secret.\n",
 	)
-	if strings.Contains(out, "Role11") || strings.Contains(out, "Role12") {
+	if strings.Contains(out, "Role6") || strings.Contains(out, "Role12") {
 		t.Errorf("more than 10 destinations are listed for one credential")
 	}
 	if strings.Contains(strings.ToLower(out), "safe") {
@@ -140,7 +152,7 @@ credential_process = /usr/local/bin/get-keys
 }
 
 // Every kind of GitHub and SSH line.
-func TestListGitHubAndSSH(t *testing.T) {
+func TestPrintGitHubAndSSH(t *testing.T) {
 	h := testhome.New(t)
 	h.Write(".config/gh/hosts.yml", []byte("github.com:\n  user: octo-dev\n  git_protocol: ssh\nghe.example.com:\n  user: work\n  oauth_token: "+testhome.GitHubToken(t, "gho_")+"\n"))
 	token := testhome.GitHubToken(t, "ghp_")
@@ -177,33 +189,40 @@ Host *.fleet.example.com
 	}
 	h.Write(".ssh/config", []byte(config.String()))
 
-	out := list(t, h, map[string]string{"GITHUB_TOKEN": token}, true)
+	out := show(t, h, map[string]string{"GITHUB_TOKEN": token}, true)
 	expect(t, out,
-		"Found 6 credentials on this laptop: 2 GitHub, 4 SSH.\n",
+		// 2 for the tokens, 12 servers for "fleet", 4 for id_ed25519 (GitHub
+		// and three servers), 1 for the unused key and 1 for the key that
+		// only a pattern names. Two jump hosts lead further.
+		"  6 credentials  →  at least 20 things they open  →  2 lead further\n",
 		"GitHub OAuth token for ghe.example.com, user work\n",
 		"     in ~/.config/gh/hosts.yml line 6\n",
 		"     the kind GitHub CLI stores; long-lived\n",
 		// One token in three places is one credential.
 		"GitHub classic personal token for github.com, user octo-dev\n     in ~/.git-credentials line 1\n     same token also in ~/.netrc line 1\n     same token also in the environment (GITHUB_TOKEN)\n",
-		"     what it opens: unknown offline\n",
+		"     └─ logs in as GitHub user octo-dev (configured: ~/.git-credentials line 1)\n        └─ ?  what it opens: unknown offline\n",
+		"     └─ logs in as GitHub user work on ghe.example.com (configured: ~/.config/gh/hosts.yml line 6)\n",
 		"GitHub CLI login for github.com, user octo-dev: token held in the keychain, not checked\n",
 		"Ignored 1 stored login for hosts other than GitHub. They are out of scope.\n",
 
 		"SSH key ~/.ssh/id_ed25519\n",
 		"has a certificate for users deploy, expired 28 December 2026\n",
-		"opens GitHub over SSH (configured: ~/.ssh/config line 2). What it reaches there: unknown offline\n",
+		"├─ opens GitHub over SSH (configured: ~/.ssh/config line 2)\n     │  └─ ?  what it reaches there: unknown offline\n",
 		// No IdentityFile for this host, so its default-named key is a guess.
 		"may open bare.example.com:2222 (alias bare) (guessed: the config names no key, and ssh tries this default name)\n",
-		"opens inner.example.com (alias inner) as root through bare.example.com, then outer.example.com (configured: ~/.ssh/config line 10)\n",
+		// A host behind jump hosts is listed under the last of them.
+		"     └─ may open bare.example.com:2222 (alias bare) (guessed: the config names no key, and ssh tries this default name)\n        └─ may open outer.example.com through bare.example.com (guessed: the config names no key, and ssh tries this default name)\n           └─ opens inner.example.com (alias inner) as root through bare.example.com, then outer.example.com (configured: ~/.ssh/config line 10)\n",
 		"SSH key ~/.ssh/fleet\n",
 		"opens node-1 (configured: ~/.ssh/config line 16)\n",
 		"opens node-10 (configured: ~/.ssh/config line 34)\n     and 2 more\n",
 		// A pattern is not one server, and is shown as a pattern.
 		"SSH key ~/.ssh/wild\n",
-		"opens any host matching *.fleet.example.com (configured: ~/.ssh/config line 14)\n",
+		"├─ opens any host matching *.fleet.example.com (configured: ~/.ssh/config line 14)\n     └─ ?  which servers that covers: unknown offline\n",
 		"SSH key ~/.ssh/unused\n",
 		"locked with a passphrase",
-		"what it opens: unknown. No config line that was read names it\n",
+		"└─ ?  what it opens: unknown. No config line that was read names it\n",
+		"CUT THIS FIRST\n  SSH key ~/.ssh/fleet. Best cut from what we can see: without it, 12 of the 20 things above can't be reached.\n  Better: replace it with a key that has a passphrase or is held on a hardware key, then remove the old public key from the servers.\n",
+		"UNKNOWN REACH\n  4 keys have unknown reach and may matter more than this shows: GitHub OAuth token for ghe.example.com, user work; GitHub classic personal token for github.com, user octo-dev; SSH key ~/.ssh/unused; SSH key ~/.ssh/wild.\n",
 		"~/.ssh/sockets: a folder. Files in it are read only if the SSH config names them\n",
 		"PRIVATE HALF HELD ELSEWHERE\n  agent-host uses ~/.ssh/agent.pub, a public key. The private half is not in a file here: a password manager or ssh-agent may hold it.\n",
 		"HARDWARE KEYS\n  ~/.ssh/id_ed25519_sk: useless without the physical key. Not counted.\n",
@@ -212,7 +231,7 @@ Host *.fleet.example.com
 
 // Hostile names: terminal codes and markup in a host name, a profile and a
 // file name never reach the terminal as they are.
-func TestListEscapesHostileNames(t *testing.T) {
+func TestPrintEscapesHostileNames(t *testing.T) {
 	h := testhome.New(t)
 	h.Write(".aws/credentials", []byte("[evil\x1b[31m<script>alert(1)</script>\x07]\n"+awsPair(t, "AKIA")))
 	h.Write(".aws/config", []byte("[sso-session bad\x1b[0;title\x07]\nsso_start_url = https://acme.awsapps.com/start\n[profile s\x1b[2J]\nsso_session = bad\x1b[0;title\x07\nsso_account_id = 111122223333\nsso_role_name = Dev\n"))
@@ -221,7 +240,7 @@ func TestListEscapesHostileNames(t *testing.T) {
 	h.Write(".ssh/config", []byte("Host evil\x1b[2J<b>\n  HostName <script>alert(1)</script>\x1b[0m.example.com\n  User root\x07\x1b[1m\n  Port 22\x1b[7m\n  ProxyJump jump\x1b[4m\n  IdentityFile ~/.ssh/key\x1b[5mblink\n"))
 
 	for _, verbose := range []bool{false, true} {
-		out := list(t, h, nil, verbose)
+		out := show(t, h, nil, verbose)
 		for _, bad := range []string{"\x1b", "\x07"} {
 			if strings.Contains(out, bad) {
 				t.Errorf("a raw control character reached the output: %q", bad)
@@ -239,8 +258,8 @@ func TestListEscapesHostileNames(t *testing.T) {
 }
 
 // Nothing found: say what was looked at, and never that the user is safe.
-func TestListNothingFound(t *testing.T) {
-	out := list(t, testhome.New(t), nil, false)
+func TestPrintNothingFound(t *testing.T) {
+	out := show(t, testhome.New(t), nil, false)
 	expect(t, out,
 		"No usable AWS, GitHub or SSH keys found in the standard places.\n",
 		"Checked: ~/.ssh\n",
@@ -253,7 +272,7 @@ func TestListNothingFound(t *testing.T) {
 }
 
 // Wording that must not claim more than the files say.
-func TestListWording(t *testing.T) {
+func TestPrintWording(t *testing.T) {
 	h := testhome.New(t)
 	k := testhome.Ed25519(t)
 	h.Write(".ssh/id_ed25519", testhome.Ed25519(t).OpenSSH(t))
@@ -273,7 +292,7 @@ Host *
 	h.Write(".git-credentials", []byte("https://me:"+testhome.Alnum(t, 14)+"@github.com\nhttps://me:"+testhome.Alnum(t, 14)+"@ghe.example.com\n"))
 	h.Write(".config/gh/hosts.yml", []byte("ghe.example.com:\n  user: me\n  oauth_token: "+testhome.GitHubToken(t, "ghu_")+"\n"))
 
-	out := list(t, h, nil, false)
+	out := show(t, h, nil, false)
 	expect(t, out,
 		// The config names the public half, and the private half is in a
 		// file here: the host is linked to the private key.
@@ -281,8 +300,11 @@ Host *
 		"opens via-pub (configured: ~/.ssh/config line 4)\n",
 		// "Host *" names a key for every host. That is said once, first.
 		"SSH key ~/.ssh/everywhere\n     ssh-ed25519, no passphrase, "+"SHA256:",
-		"     is offered to every host ssh connects to (configured: ~/.ssh/config line 8)\n     opens GitHub over SSH (configured: ~/.ssh/config line 8)",
-		"what it opens: unknown. A Match block that was skipped names it (~/.ssh/config line 6)\n",
+		"     ├─ is offered to every host ssh connects to (configured: ~/.ssh/config line 8)\n     ├─ opens GitHub over SSH (configured: ~/.ssh/config line 8)\n     │  └─ ?  what it reaches there: unknown offline\n     └─ opens via-pub (configured: ~/.ssh/config line 8)\n",
+		// "Host *" offers its key to via-pub as well, so the key the config
+		// names for via-pub is not the only way in.
+		"     └─ opens via-pub (configured: ~/.ssh/config line 4)\n     Removing this alone doesn't help: other keys open the same things.\n",
+		"     └─ ?  what it opens: unknown. A Match block that was skipped names it (~/.ssh/config line 6)\n",
 		// Only github.com stopped taking passwords.
 		"GitHub stored password for github.com\n     in ~/.git-credentials line 1\n     not shaped like a token. GitHub stopped accepting passwords for git in 2021\n",
 		"GitHub stored password for ghe.example.com\n     in ~/.git-credentials line 2\n     not shaped like a token\n",
@@ -298,31 +320,37 @@ Host *
 	bare := testhome.New(t)
 	bare.Write(".ssh/id_ed25519", testhome.Ed25519(t).OpenSSH(t))
 	bare.Write(".ssh/config", []byte("Host github.com\n  User git\n"))
-	expect(t, list(t, bare, nil, false), "may open GitHub over SSH (guessed: the config names no key, and ssh tries this default name). What it reaches there: unknown offline\n")
+	expect(t, show(t, bare, nil, false), "     └─ may open GitHub over SSH (guessed: the config names no key, and ssh tries this default name)\n        └─ ?  what it reaches there: unknown offline\n")
 }
 
 // Colour marks what kind of line it is. Each coloured line still says the
 // same in words.
-func TestListColour(t *testing.T) {
+func TestPrintColour(t *testing.T) {
 	h := testhome.New(t)
 	h.Write(".aws/credentials", []byte("[default]\n"+awsPair(t, "AKIA")+"[stale]\n"+awsPair(t, "ASIA")))
 	h.Write(".aws/config", []byte("[profile tool]\ncredential_process = /bin/true\n"))
 	h.Write(".ssh/id_ed25519", testhome.Ed25519(t).OpenSSH(t))
 	h.Write(".ssh/config", []byte("Host web\n  IdentityFile ~/.ssh/id_ed25519\n"))
-	res := finders.Run(scan.Home{Dir: h.Dir, Env: map[string]string{}, Confined: true}, now)
+	rep := report.Build(finders.Run(scan.Home{Dir: h.Dir, Env: map[string]string{}, Confined: true}, now))
 	var out bytes.Buffer
-	text.List(&out, res, text.Options{Verbose: true, Color: true})
+	text.Print(&out, rep, text.Options{Verbose: true, Color: true})
 	expect(t, out.String(),
 		// Bold: the first line and each section name.
-		"\x1b[1mFound 2 credentials on this laptop: 1 AWS, 1 SSH.\x1b[0m\n",
+		"\x1b[1mIf someone got into this laptop:\x1b[0m\n\n  \x1b[1m2 credentials  →  at least 2 things they open\x1b[0m\n",
 		"\n\x1b[1mAWS\x1b[0m\n", "\n\x1b[1mNOT USABLE\x1b[0m\n", "\n\x1b[1mCOULDN'T CHECK\x1b[0m\n",
 		// Cyan: each credential. The indent before it is not coloured.
 		"\n  \x1b[1;36mSSH key ~/.ssh/id_ed25519\x1b[0m\n",
-		// Plain: what a file says.
-		"\n     opens web (configured: ~/.ssh/config line 2)\n",
+		// Plain: what a file says. The lines of the tree are never coloured.
+		"\n     └─ opens web (configured: ~/.ssh/config line 2)\n",
 		// Yellow: a guess, something unknown, or something not checked.
-		"\n     \x1b[33maccount ", "(guessed from the key ID)\x1b[0m\n",
-		"\n     \x1b[33mwhat else it opens: unknown offline\x1b[0m\n",
+		"\n     └─ \x1b[33mlogs in to account 1111…3333 (guessed: worked out from the key ID)\x1b[0m\n",
+		"\n        └─ \x1b[33m?  what it opens: unknown offline\x1b[0m\n",
+		"\n  \x1b[33m1 key has unknown reach and may matter more than this shows: AWS key AKIA",
+		// Red: the one credential to deal with first. What follows is plain.
+		"\n\x1b[1;31mCUT THIS FIRST\x1b[0m\n  SSH key ~/.ssh/id_ed25519. Best cut from what we can see: without it, 1 of the 2 things above can't be reached.\n"+
+			// Both protect one thing. The server is named by a file and the
+			// unknown is a guess, so the SSH key comes first.
+			"  1 other key protects as many. It is listed first by rule: surer links, then no passphrase, then name.\n",
 		"\n  \x1b[33m~/.aws/config line 2: profile \"tool\" gets its keys from another program, which is never run\x1b[0m\n",
 		// Faint: what doesn't count.
 		"\n  \x1b[2mAWS key ASIA", ": a temporary key with no session token\x1b[0m\n",
@@ -336,4 +364,91 @@ func TestListColour(t *testing.T) {
 			t.Errorf("a colour is not closed on its own line: %q", line)
 		}
 	}
+}
+
+// Chains and cuts in SSH settings, each worked out by hand.
+func TestPrintChains(t *testing.T) {
+	// Two keys for one server: neither protects it alone, and that is said.
+	h := testhome.New(t)
+	h.Write(".ssh/a", testhome.Ed25519(t).OpenSSH(t))
+	h.Write(".ssh/b", testhome.Ed25519(t).OpenSSH(t))
+	h.Write(".ssh/config", []byte("Host web\n  IdentityFile ~/.ssh/a\n  IdentityFile ~/.ssh/b\n"))
+	out := show(t, h, nil, false)
+	expect(t, out,
+		"  2 credentials  →  1 thing they open\n",
+		"SSH key ~/.ssh/a\n     ssh-ed25519, no passphrase, SHA256:",
+		"     └─ opens web (configured: ~/.ssh/config line 2)\n     Removing this alone doesn't help: other keys open the same things.\n",
+		"     └─ opens web (configured: ~/.ssh/config line 3)\n     Removing this alone doesn't help: other keys open the same things.\n",
+		"\nNO SINGLE CUT\n  Each thing above is opened by more than one key, so removing any one key alone protects nothing.\n",
+	)
+	for _, unwanted := range []string{"CUT THIS FIRST", "UNKNOWN REACH", "at least"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("output has %q", unwanted)
+		}
+	}
+
+	// Two names for one server, port and user are one door.
+	h = testhome.New(t)
+	h.Write(".ssh/a", testhome.Ed25519(t).OpenSSH(t))
+	h.Write(".ssh/config", []byte("Host w1\n  HostName web.example.com\n  User u\n  IdentityFile ~/.ssh/a\nHost w2\n  HostName WEB.example.com\n  Port 22\n  User u\n  IdentityFile ~/.ssh/a\nHost w3\n  HostName web.example.com\n  User root\n  IdentityFile ~/.ssh/a\n"))
+	out = show(t, h, nil, false)
+	expect(t, out,
+		// The same server as root is another door.
+		"  1 credential  →  2 things it opens\n",
+		"     ├─ opens web.example.com (alias w1) as u (configured: ~/.ssh/config line 4)\n     └─ opens web.example.com (alias w3) as root (configured: ~/.ssh/config line 13)\n",
+		"CUT THIS FIRST\n  SSH key ~/.ssh/a. Best cut from what we can see: without it, 2 of the 2 things above can't be reached.\n",
+	)
+	if strings.Contains(out, "w2") {
+		t.Errorf("the second name for the same door is listed:\n%s", out)
+	}
+
+	// A host behind a jump host needs both keys. The key for the jump host
+	// protects both hosts, so it is the best cut. A host behind a jump host
+	// that no key file opens is shown, and not counted.
+	h = testhome.New(t)
+	h.Write(".ssh/jump", testhome.Ed25519(t).OpenSSHLocked(t))
+	h.Write(".ssh/db", testhome.Ed25519(t).OpenSSH(t))
+	h.Write(".ssh/config", []byte("Host bastion\n  IdentityFile ~/.ssh/jump\nHost db\n  ProxyJump bastion\n  IdentityFile ~/.ssh/db\nHost far\n  ProxyJump gone\n  IdentityFile ~/.ssh/db\n"))
+	out = show(t, h, nil, false)
+	expect(t, out,
+		"  2 credentials  →  2 things they open  →  1 leads further\n",
+		"SSH key ~/.ssh/db\n     ssh-ed25519, no passphrase, SHA256:",
+		"     ├─ opens db through bastion (configured: ~/.ssh/config line 5)\n     └─ opens far through gone (configured: ~/.ssh/config line 8). Not counted: no usable key file on this laptop is set to open gone\n",
+		"     └─ opens bastion (configured: ~/.ssh/config line 2)\n        └─ leads on to db, with SSH key ~/.ssh/db (configured: ~/.ssh/config line 5)\n",
+		// Locked or not, it protects more.
+		"CUT THIS FIRST\n  SSH key ~/.ssh/jump. Best cut from what we can see: without it, 2 of the 2 things above can't be reached.\n  Its passphrase slows an attacker down.",
+	)
+	if strings.Contains(out, "other key") {
+		t.Errorf("a tie is reported where there is none:\n%s", out)
+	}
+
+	// A server reached both directly and through a jump host is counted
+	// once, and its second line says it is listed already.
+	h = testhome.New(t)
+	h.Write(".ssh/a", testhome.Ed25519(t).OpenSSH(t))
+	h.Write(".ssh/config", []byte("Host direct\n  HostName web.example.com\n  IdentityFile ~/.ssh/a\nHost bastion\n  IdentityFile ~/.ssh/a\nHost hop\n  HostName web.example.com\n  ProxyJump bastion\n  IdentityFile ~/.ssh/a\n"))
+	expect(t, show(t, h, nil, false),
+		"  1 credential  →  2 things it opens  →  1 leads further\n",
+		"     ├─ opens web.example.com (alias direct) (configured: ~/.ssh/config line 3)\n     └─ opens bastion (configured: ~/.ssh/config line 5)\n        └─ opens web.example.com (alias hop) through bastion (configured: ~/.ssh/config line 9) (shown above)\n",
+	)
+
+	// A key whose only server can't be reached still counts for one unknown:
+	// a key that works opens something.
+	h = testhome.New(t)
+	h.Write(".ssh/a", testhome.Ed25519(t).OpenSSH(t))
+	h.Write(".ssh/config", []byte("Host far\n  ProxyJump gone\n  IdentityFile ~/.ssh/a\n  IdentitiesOnly yes\nHost gone\n  IdentityFile none\n"))
+	expect(t, show(t, h, nil, false),
+		"  1 credential  →  at least 1 thing it opens\n",
+		"     ├─ ?  what it opens some other way: unknown. Nothing listed for it can be reached with the key files on this laptop\n     └─ opens far through gone (configured: ~/.ssh/config line 3). Not counted: no usable key file on this laptop is set to open gone\n",
+		"UNKNOWN REACH\n  1 key has unknown reach",
+	)
+
+	// A tie: the key with no passphrase comes first.
+	h = testhome.New(t)
+	h.Write(".ssh/a-locked", testhome.Ed25519(t).OpenSSHLocked(t))
+	h.Write(".ssh/b-open", testhome.Ed25519(t).OpenSSH(t))
+	h.Write(".ssh/config", []byte("Host one\n  IdentityFile ~/.ssh/a-locked\nHost two\n  IdentityFile ~/.ssh/b-open\n"))
+	expect(t, show(t, h, nil, false),
+		"CUT THIS FIRST\n  SSH key ~/.ssh/b-open. Best cut from what we can see: without it, 1 of the 2 things above can't be reached.\n  1 other key protects as many. It is listed first by rule: surer links, then no passphrase, then name.\n",
+	)
 }

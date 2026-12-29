@@ -12,9 +12,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Allgoodok/credfall/internal/clean"
 	"github.com/Allgoodok/credfall/internal/render/text"
+	"github.com/Allgoodok/credfall/internal/report"
 	"github.com/Allgoodok/credfall/internal/scan"
 	"github.com/Allgoodok/credfall/internal/scan/finders"
+	"github.com/Allgoodok/credfall/internal/share"
 )
 
 var version = "0.1.0-dev"
@@ -33,6 +36,8 @@ const usage = `credfall shows what falls next if someone gets into this laptop.
   credfall version
 
   --home PATH         use another home directory
+  --json              machine-readable result
+  --share             replace all real names, for screenshots
   --verbose           include ignored items and reasons
 `
 
@@ -67,25 +72,31 @@ func run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 		return exitOK
 	}
-	fmt.Fprintf(stderr, "credfall: unknown command %q\n\n%s", text.Clean(cmd), usage)
+	fmt.Fprintf(stderr, "credfall: unknown command %q\n\n%s", clean.Text(cmd), usage)
 	return exitUsage
 }
+
+// jsonWarning goes to stderr with every JSON result. The JSON is plain
+// text, and a program that reads it may keep it.
+const jsonWarning = "credfall: this result says what the laptop can reach. Treat it as sensitive.\n"
 
 func runScan(args []string, env map[string]string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("credfall scan", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	homeFlag := fs.String("home", "", "use another home directory")
 	verbose := fs.Bool("verbose", false, "include ignored items and reasons")
+	asJSON := fs.Bool("json", false, "machine-readable result")
+	shared := fs.Bool("share", false, "replace all real names, for screenshots")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprint(stdout, usage)
 			return exitOK
 		}
-		fmt.Fprintf(stderr, "credfall: %s\n\n%s", text.Clean(err.Error()), usage)
+		fmt.Fprintf(stderr, "credfall: %s\n\n%s", clean.Text(err.Error()), usage)
 		return exitUsage
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(stderr, "credfall: unexpected argument %q\n\n%s", text.Clean(fs.Arg(0)), usage)
+		fmt.Fprintf(stderr, "credfall: unexpected argument %q\n\n%s", clean.Text(fs.Arg(0)), usage)
 		return exitUsage
 	}
 
@@ -120,12 +131,12 @@ func runScan(args []string, env map[string]string, stdout, stderr io.Writer) int
 	}
 	abs, err := filepath.Abs(home.Dir)
 	if err != nil {
-		fmt.Fprintf(stderr, "credfall: %s isn't a usable path\n", text.Clean(home.Dir))
+		fmt.Fprintf(stderr, "credfall: %s isn't a usable path\n", clean.Text(home.Dir))
 		return exitFailed
 	}
 	home.Dir = abs
 	if fi, err := os.Stat(home.Dir); err != nil || !fi.IsDir() {
-		fmt.Fprintf(stderr, "credfall: %s isn't a directory\n", text.Clean(home.Dir))
+		fmt.Fprintf(stderr, "credfall: %s isn't a directory\n", clean.Text(home.Dir))
 		return exitFailed
 	}
 
@@ -133,7 +144,23 @@ func runScan(args []string, env map[string]string, stdout, stderr io.Writer) int
 		fmt.Fprintln(stderr, "credfall: running as administrator isn't needed. Continuing.")
 	}
 
-	text.List(stdout, finders.Run(home, time.Now()), text.Options{Verbose: *verbose, Color: wantColor(env, stdout)})
+	res := finders.Run(home, time.Now())
+	rep := report.Build(res)
+	if *shared {
+		// Names are replaced in what was found, before anything is worded,
+		// so no way of showing the result can let one through. The report
+		// with real names only says which cut is best.
+		rep = report.Replaced(rep, report.Build(share.Apply(res)))
+	}
+	if *asJSON {
+		fmt.Fprint(stderr, jsonWarning)
+		if err := text.JSON(stdout, rep); err != nil {
+			fmt.Fprintln(stderr, "credfall: the result couldn't be written")
+			return exitFailed
+		}
+		return exitOK
+	}
+	text.Print(stdout, rep, text.Options{Verbose: *verbose, Color: wantColor(env, stdout)})
 	return exitOK
 }
 

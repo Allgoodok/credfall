@@ -282,7 +282,7 @@ Host *
 		"direct [k]",
 		// Hosts known only because another host jumps through them.
 		"unnamed.example.com [] <edge> from-jump",
-		"2001:db8::1 [] <edge> from-jump",
+		"2001:db8::1 [] <unnamed.example.com> from-jump",
 	)
 	if len(problems) != 0 {
 		t.Errorf("problems: %v", problems)
@@ -626,7 +626,7 @@ Host *
 		"with-tokens=real.example.com [k] <jump-real.example.com with-tokens-gw>",
 		"edge [] from-jump",
 		"jump-real.example.com [] <edge> from-jump",
-		"with-tokens-gw [] <edge> from-jump",
+		"with-tokens-gw [] <jump-real.example.com> from-jump",
 	)
 	want := "1: this host is reached through a ProxyCommand, which is never run\n11: ProxyJump uses a token that isn't resolved"
 	if got := reasons(problems); got != want {

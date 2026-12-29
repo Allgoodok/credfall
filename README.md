@@ -4,8 +4,6 @@ If someone got into this laptop, what falls next?
 
 `credfall` reads the AWS, GitHub and SSH credentials stored in your home directory and lists what each one opens, as far as the files on the laptop say. It makes no connections and never shows a key's value.
 
-The name may still change before the first release.
-
 ## Status
 
 Early. This is what exists today:

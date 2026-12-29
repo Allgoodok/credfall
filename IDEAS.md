@@ -13,5 +13,4 @@ Things noticed while building that are not in the plan. None is built.
 
 ## Output
 
-- Say which SSH keys a `Host *` block offers to every server.
 - Group hosts that share a key and a jump host, for configs with hundreds of servers.

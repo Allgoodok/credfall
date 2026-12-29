@@ -3,6 +3,7 @@ package text_test
 import (
 	"bytes"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -15,13 +16,33 @@ import (
 
 var now = time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
 
+// colourCode matches the terminal codes the printer writes, and no others:
+// bold, bold cyan, yellow, faint, and the code that ends each of them.
+var colourCode = regexp.MustCompile(`\x1b\[(0|1|1;36|33|2)m`)
+
 func list(t *testing.T, h *testhome.Home, env map[string]string, verbose bool) string {
 	t.Helper()
 	if env == nil {
 		env = map[string]string{}
 	}
 	var out bytes.Buffer
-	text.List(&out, finders.Run(scan.Home{Dir: h.Dir, Env: env, Confined: true}, now), verbose)
+	res := finders.Run(scan.Home{Dir: h.Dir, Env: env, Confined: true}, now)
+	text.List(&out, res, text.Options{Verbose: verbose})
+
+	// Colour changes nothing but the colour: with the codes taken out, the
+	// coloured result is the plain one, byte for byte. So everything the
+	// other tests show for the plain text holds for the coloured text.
+	var coloured bytes.Buffer
+	text.List(&coloured, res, text.Options{Verbose: verbose, Color: true})
+	if stripped := colourCode.ReplaceAllString(coloured.String(), ""); stripped != out.String() {
+		t.Errorf("the coloured result differs from the plain one:\n%q\n--- plain ---\n%q", stripped, out.String())
+	}
+	if strings.ContainsRune(colourCode.ReplaceAllString(coloured.String(), ""), '\x1b') {
+		t.Errorf("the coloured result holds a terminal code that the printer didn't write:\n%q", coloured.String())
+	}
+	if strings.ContainsRune(out.String(), '\x1b') {
+		t.Errorf("the plain result holds a terminal code:\n%q", out.String())
+	}
 	return out.String()
 }
 
@@ -278,4 +299,41 @@ Host *
 	bare.Write(".ssh/id_ed25519", testhome.Ed25519(t).OpenSSH(t))
 	bare.Write(".ssh/config", []byte("Host github.com\n  User git\n"))
 	expect(t, list(t, bare, nil, false), "may open GitHub over SSH (guessed: the config names no key, and ssh tries this default name). What it reaches there: unknown offline\n")
+}
+
+// Colour marks what kind of line it is. Each coloured line still says the
+// same in words.
+func TestListColour(t *testing.T) {
+	h := testhome.New(t)
+	h.Write(".aws/credentials", []byte("[default]\n"+awsPair(t, "AKIA")+"[stale]\n"+awsPair(t, "ASIA")))
+	h.Write(".aws/config", []byte("[profile tool]\ncredential_process = /bin/true\n"))
+	h.Write(".ssh/id_ed25519", testhome.Ed25519(t).OpenSSH(t))
+	h.Write(".ssh/config", []byte("Host web\n  IdentityFile ~/.ssh/id_ed25519\n"))
+	res := finders.Run(scan.Home{Dir: h.Dir, Env: map[string]string{}, Confined: true}, now)
+	var out bytes.Buffer
+	text.List(&out, res, text.Options{Verbose: true, Color: true})
+	expect(t, out.String(),
+		// Bold: the first line and each section name.
+		"\x1b[1mFound 2 credentials on this laptop: 1 AWS, 1 SSH.\x1b[0m\n",
+		"\n\x1b[1mAWS\x1b[0m\n", "\n\x1b[1mNOT USABLE\x1b[0m\n", "\n\x1b[1mCOULDN'T CHECK\x1b[0m\n",
+		// Cyan: each credential. The indent before it is not coloured.
+		"\n  \x1b[1;36mSSH key ~/.ssh/id_ed25519\x1b[0m\n",
+		// Plain: what a file says.
+		"\n     opens web (configured: ~/.ssh/config line 2)\n",
+		// Yellow: a guess, something unknown, or something not checked.
+		"\n     \x1b[33maccount ", "(guessed from the key ID)\x1b[0m\n",
+		"\n     \x1b[33mwhat else it opens: unknown offline\x1b[0m\n",
+		"\n  \x1b[33m~/.aws/config line 2: profile \"tool\" gets its keys from another program, which is never run\x1b[0m\n",
+		// Faint: what doesn't count.
+		"\n  \x1b[2mAWS key ASIA", ": a temporary key with no session token\x1b[0m\n",
+		"\n\x1b[2mChecked: ~/.aws/config, ~/.aws/credentials, ~/.ssh\x1b[0m\n",
+		// The last line is a promise, and stays plain.
+		"\n"+text.Footer+"\n",
+	)
+	// No colour runs over the end of a line or is left open.
+	for _, line := range strings.Split(out.String(), "\n") {
+		if strings.Count(line, "\x1b[") != 0 && (strings.Count(line, "\x1b[") != 2 || !strings.HasSuffix(line, "\x1b[0m")) {
+			t.Errorf("a colour is not closed on its own line: %q", line)
+		}
+	}
 }

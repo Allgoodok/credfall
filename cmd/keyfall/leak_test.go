@@ -497,10 +497,15 @@ func TestBlocker1NoSecretFromTheEnvironmentIsPrinted(t *testing.T) {
 	}
 	for i, env := range environments {
 		res := finders.Run(scan.Home{Dir: l.Dir, Env: env, Confined: true}, time.Now())
-		for _, verbose := range []bool{false, true} {
+		for _, opts := range []text.Options{{}, {Verbose: true}, {Verbose: true, Color: true}} {
 			var out bytes.Buffer
-			text.List(&out, res, verbose)
-			l.check(t, fmt.Sprintf("environment %d, list", i), out.String())
+			text.List(&out, res, opts)
+			l.check(t, fmt.Sprintf("environment %d, list %+v", i, opts), out.String())
+			if opts.Color {
+				// Colour is checked for leaks above. The lines below
+				// are compared with the plain text.
+				continue
+			}
 			// The test proves nothing unless each variable was acted on.
 			for _, want := range used[i] {
 				if !strings.Contains(out.String(), want) {

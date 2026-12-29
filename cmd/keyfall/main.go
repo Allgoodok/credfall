@@ -133,6 +133,24 @@ func runScan(args []string, env map[string]string, stdout, stderr io.Writer) int
 		fmt.Fprintln(stderr, "keyfall: running as administrator isn't needed. Continuing.")
 	}
 
-	text.List(stdout, finders.Run(home, time.Now()), *verbose)
+	text.List(stdout, finders.Run(home, time.Now()), text.Options{Verbose: *verbose, Color: wantColor(env, stdout)})
 	return exitOK
+}
+
+// wantColor reports whether the result should be coloured: only when it goes
+// to a terminal, and never when NO_COLOR is set (see no-color.org) or the
+// terminal says it can't show colour.
+//
+// "A terminal" means a character device, which also covers /dev/null. That
+// needs no extra package, and colour codes sent there harm nothing.
+func wantColor(env map[string]string, out io.Writer) bool {
+	if env["NO_COLOR"] != "" || env["TERM"] == "dumb" {
+		return false
+	}
+	f, ok := out.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }

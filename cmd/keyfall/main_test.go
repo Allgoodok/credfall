@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -343,5 +345,62 @@ func TestExitCodes(t *testing.T) {
 
 	if _, out, _ := keyfall(t, "version"); !strings.HasPrefix(out, "keyfall ") {
 		t.Errorf("version printed %q", out)
+	}
+}
+
+// Colour is used only when the result goes to a terminal, and never when
+// NO_COLOR is set.
+func TestColourOnlyOnATerminal(t *testing.T) {
+	// A character device stands in for a terminal.
+	device, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer device.Close()
+	file, err := os.CreateTemp(t.TempDir(), "out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	pipeRead, pipeWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pipeRead.Close()
+	defer pipeWrite.Close()
+
+	for _, c := range []struct {
+		name string
+		env  map[string]string
+		out  io.Writer
+		want bool
+	}{
+		{"a terminal", map[string]string{"TERM": "xterm-256color"}, device, true},
+		{"a terminal, with nothing in the environment", nil, device, true},
+		{"NO_COLOR set", map[string]string{"NO_COLOR": "1"}, device, false},
+		{"NO_COLOR set to anything", map[string]string{"NO_COLOR": "false"}, device, false},
+		{"NO_COLOR empty, which means not set", map[string]string{"NO_COLOR": ""}, device, true},
+		{"a terminal with no colour", map[string]string{"TERM": "dumb"}, device, false},
+		{"a file", nil, file, false},
+		{"a pipe", nil, pipeWrite, false},
+		{"not a file at all", nil, &bytes.Buffer{}, false},
+	} {
+		if got := wantColor(c.env, c.out); got != c.want {
+			t.Errorf("%s: colour is %v, want %v", c.name, got, c.want)
+		}
+	}
+
+	// A whole run into a file or a pipe writes no terminal code.
+	h := testhome.New(t)
+	h.Write(".ssh/id_ed25519", testhome.Ed25519(t).OpenSSH(t))
+	if code := run([]string{"scan", "--home", h.Dir, "--verbose"}, map[string]string{"TERM": "xterm-256color"}, file, io.Discard); code != exitOK {
+		t.Fatalf("exit code %d", code)
+	}
+	written, err := os.ReadFile(file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(written, []byte("Found 1 credential on this laptop: 1 SSH.")) || bytes.ContainsRune(written, '\x1b') {
+		t.Errorf("output to a file:\n%q", written)
 	}
 }

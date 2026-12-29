@@ -85,6 +85,8 @@ keyfall version
 --verbose          include ignored items and reasons
 ```
 
+The result is coloured when it goes to a terminal. Set `NO_COLOR` to any value to turn colour off. Output to a file or a pipe is always plain text.
+
 The exit code is 0 when the scan finished, whatever it found. It is 1 when the scan failed, and 2 for wrong usage. Finding keys is not an error.
 
 ## How to read the result
@@ -99,6 +101,15 @@ The exit code is 0 when the scan finished, whatever it found. It is 1 when the s
 | `is offered to every host ssh connects to` | The key is named under `Host *` or `Match all`. It isn't tied to one server. |
 | `may still renew it without the user` | An AWS sign-in has expired, but the refresh token stored beside it has not. It still counts. |
 | `[hidden: shaped like a secret]` | A profile, user or host name looked like a token or key, so it isn't shown. People paste secrets into the wrong field. |
+
+Colour marks the kind of line, and every coloured line says the same in words (`TestListColour`):
+
+| Colour | Lines |
+|---|---|
+| Bold | The first line and the section names |
+| Cyan | Each credential |
+| Yellow | A guess, something unknown, or something the scan couldn't check |
+| Faint | What doesn't count: keys that can't work, ignored items, and the list of places checked |
 
 `Not usable` lists keys that can't work: a temporary AWS key with no session token, or one past its stored expiry that nothing stored here can renew. `Couldn't check` lists everything the scan skipped, with the reason.
 

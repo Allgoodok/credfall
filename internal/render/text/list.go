@@ -25,16 +25,60 @@ const certNeverExpires = ^uint64(0)
 
 const dateForm = "2 January 2006"
 
-type printer struct {
-	w    io.Writer
-	home string
-	now  time.Time
+// Options change how a result is printed, and never what it says.
+type Options struct {
+	// Verbose adds the ignored items and the reasons.
+	Verbose bool
+	// Color adds terminal colour. Every coloured line says the same in
+	// words, so nothing is lost without it.
+	Color bool
 }
 
-func (p *printer) line(format string, args ...any) { fmt.Fprintf(p.w, format+"\n", args...) }
+// The colours, as the numbers of terminal codes. Bold marks headings, cyan
+// the credentials, yellow what is guessed or unknown, and faint what doesn't
+// count.
+const (
+	plain  = ""
+	bold   = "1"
+	cyan   = "1;36"
+	yellow = "33"
+	faint  = "2"
+)
+
+type printer struct {
+	w     io.Writer
+	home  string
+	now   time.Time
+	color bool
+}
+
+// styled prints one line. With colour on, the text of the line is wrapped in
+// the colour; the blank line and the indent before it are left alone. Every
+// name in the text has been through Clean, so the only terminal codes in the
+// output are the ones written here.
+func (p *printer) styled(style, format string, args ...any) {
+	s := fmt.Sprintf(format, args...)
+	text := strings.TrimLeft(s, "\n ")
+	if !p.color || style == plain || text == "" {
+		fmt.Fprintln(p.w, s)
+		return
+	}
+	fmt.Fprintf(p.w, "%s\x1b[%sm%s\x1b[0m\n", s[:len(s)-len(text)], style, text)
+}
+
+func (p *printer) line(format string, args ...any) { p.styled(plain, format, args...) }
+
+// head prints the first line or the name of a section.
+func (p *printer) head(format string, args ...any) { p.styled(bold, format, args...) }
+
+// title prints the line that names a credential.
+func (p *printer) title(format string, args ...any) { p.styled(cyan, "\n  "+format, args...) }
 
 // detail prints one indented line under a credential.
 func (p *printer) detail(format string, args ...any) { p.line("     "+format, args...) }
+
+// unsure prints a detail that states a guess or something unknown.
+func (p *printer) unsure(format string, args ...any) { p.styled(yellow, "     "+format, args...) }
 
 func (p *printer) path(path string) string { return Path(p.home, path) }
 
@@ -60,8 +104,9 @@ func role(name, acct string) string {
 }
 
 // List prints the plain list of everything the finders found.
-func List(w io.Writer, res finders.Results, verbose bool) {
-	p := &printer{w: w, home: res.Home, now: res.Now}
+func List(w io.Writer, res finders.Results, opts Options) {
+	p := &printer{w: w, home: res.Home, now: res.Now, color: opts.Color}
+	verbose := opts.Verbose
 
 	var awsUsable, awsDead []aws.Credential
 	for _, c := range res.AWS.Credentials {
@@ -84,7 +129,7 @@ func List(w io.Writer, res finders.Results, verbose bool) {
 
 	if total == 0 {
 		// Never "you are safe": only what was looked at, and what wasn't found.
-		p.line("No usable AWS, GitHub or SSH keys found in the standard places.")
+		p.head("No usable AWS, GitHub or SSH keys found in the standard places.")
 	} else {
 		var parts []string
 		for _, part := range []struct {
@@ -95,11 +140,11 @@ func List(w io.Writer, res finders.Results, verbose bool) {
 				parts = append(parts, fmt.Sprintf("%d %s", part.n, part.name))
 			}
 		}
-		p.line("Found %s on this laptop: %s.", plural(total, "credential"), strings.Join(parts, ", "))
+		p.head("Found %s on this laptop: %s.", plural(total, "credential"), strings.Join(parts, ", "))
 	}
 
 	if len(awsUsable)+len(ssoUsable) > 0 {
-		p.line("\nAWS")
+		p.head("\nAWS")
 		for _, c := range awsUsable {
 			p.awsCredential(c)
 		}
@@ -108,13 +153,13 @@ func List(w io.Writer, res finders.Results, verbose bool) {
 		}
 	}
 	if len(res.GitHub.Tokens) > 0 {
-		p.line("\nGITHUB")
+		p.head("\nGITHUB")
 		for _, t := range res.GitHub.Tokens {
 			p.token(t)
 		}
 	}
 	if len(keys) > 0 {
-		p.line("\nSSH")
+		p.head("\nSSH")
 		for _, c := range keys {
 			p.sshKey(c, res.SSH)
 		}
@@ -123,29 +168,29 @@ func List(w io.Writer, res finders.Results, verbose bool) {
 	p.heldElsewhere(res.SSH)
 
 	if len(res.SSH.Keys.Hardware) > 0 {
-		p.line("\nHARDWARE KEYS")
+		p.head("\nHARDWARE KEYS")
 		for _, loc := range res.SSH.Keys.Hardware {
-			p.line("  %s: useless without the physical key. Not counted.", p.path(loc.Path))
+			p.styled(faint, "  %s: useless without the physical key. Not counted.", p.path(loc.Path))
 		}
 	}
 
 	if len(awsDead)+len(ssoDead) > 0 {
-		p.line("\nNOT USABLE")
+		p.head("\nNOT USABLE")
 		for _, c := range awsDead {
-			p.line("  %s: %s", p.awsTitle(c), c.Why)
+			p.styled(faint, "  %s: %s", p.awsTitle(c), c.Why)
 		}
 		for _, s := range ssoDead {
 			text := "expired"
 			if !s.Expires.IsZero() {
 				text = "expired " + s.Expires.UTC().Format(dateForm)
 			}
-			p.line("  %s: %s, and nothing stored here can renew it", p.ssoTitle(s), text)
+			p.styled(faint, "  %s: %s, and nothing stored here can renew it", p.ssoTitle(s), text)
 		}
 	}
 
 	unread := res.SSH.Keys.Unreadable
 	if len(unread)+len(res.Problems)+len(res.AWS.Processes)+len(res.GitHub.Keychain)+len(res.SSH.Subfolders) > 0 {
-		p.line("\nCOULDN'T CHECK")
+		p.head("\nCOULDN'T CHECK")
 		for _, k := range res.GitHub.Keychain {
 			who := ""
 			if k.Host != "" {
@@ -154,40 +199,40 @@ func List(w io.Writer, res finders.Results, verbose bool) {
 			if k.User != "" {
 				who += ", user " + Clean(k.User)
 			}
-			p.line("  GitHub CLI login%s: token held in the keychain, not checked", who)
+			p.styled(yellow, "  GitHub CLI login%s: token held in the keychain, not checked", who)
 		}
 		for _, proc := range res.AWS.Processes {
-			p.line("  %s: profile %s gets its keys from another program, which is never run", p.at(proc.Path, proc.Line), quote(proc.Profile))
+			p.styled(yellow, "  %s: profile %s gets its keys from another program, which is never run", p.at(proc.Path, proc.Line), quote(proc.Profile))
 		}
 		for _, u := range unread {
-			p.line("  %s: %s", p.at(u.Path, u.Line), u.Problem)
+			p.styled(yellow, "  %s: %s", p.at(u.Path, u.Line), u.Problem)
 		}
 		for _, pr := range res.Problems {
-			p.line("  %s: %s", p.at(pr.Path, pr.Line), pr.Reason)
+			p.styled(yellow, "  %s: %s", p.at(pr.Path, pr.Line), pr.Reason)
 		}
 		for i, name := range res.SSH.Subfolders {
 			if i == 10 {
-				p.line("  and %s inside ~/.ssh", plural(len(res.SSH.Subfolders)-10, "more folder"))
+				p.styled(yellow, "  and %s inside ~/.ssh", plural(len(res.SSH.Subfolders)-10, "more folder"))
 				break
 			}
-			p.line("  ~/.ssh/%s: a folder. Files in it are read only if the SSH config names them", Clean(name))
+			p.styled(yellow, "  ~/.ssh/%s: a folder. Files in it are read only if the SSH config names them", Clean(name))
 		}
 	}
 
 	p.line("")
 	if verbose {
-		p.line("Ignored %s (harmless on their own).", plural(res.SSH.Keys.PublicKeys, "public key"))
+		p.styled(faint, "Ignored %s (harmless on their own).", plural(res.SSH.Keys.PublicKeys, "public key"))
 		if n := res.SSH.Keys.KnownHosts; n > 0 {
-			p.line("known_hosts lists %s. It shows where this laptop connected, not which key opens what.", plural(n, "server key"))
+			p.styled(faint, "known_hosts lists %s. It shows where this laptop connected, not which key opens what.", plural(n, "server key"))
 		}
 		if n := res.AWS.Placeholders + res.GitHub.Placeholders; n > 0 {
-			p.line("Ignored %s.", plural(n, "documentation example or placeholder", "documentation examples and placeholders"))
+			p.styled(faint, "Ignored %s.", plural(n, "documentation example or placeholder", "documentation examples and placeholders"))
 		}
 		if n := res.AWS.Incomplete; n > 0 {
-			p.line("Ignored %s. A key ID alone is an identifier, not a secret.", plural(n, "incomplete AWS key pair"))
+			p.styled(faint, "Ignored %s. A key ID alone is an identifier, not a secret.", plural(n, "incomplete AWS key pair"))
 		}
 		if n := res.GitHub.OtherHosts; n > 0 {
-			p.line("Ignored %s for hosts other than GitHub. They are out of scope.", plural(n, "stored login"))
+			p.styled(faint, "Ignored %s for hosts other than GitHub. They are out of scope.", plural(n, "stored login"))
 		}
 	}
 	p.places("Checked", res.Checked)
@@ -204,7 +249,7 @@ func (p *printer) places(label string, paths []string) {
 	for i, path := range paths {
 		shown[i] = p.path(path)
 	}
-	p.line("%s: %s", label, strings.Join(shown, ", "))
+	p.styled(faint, "%s: %s", label, strings.Join(shown, ", "))
 }
 
 func (p *printer) awsLocation(l aws.Location) string {
@@ -234,7 +279,7 @@ func (p *printer) awsTitle(c aws.Credential) string {
 }
 
 func (p *printer) awsCredential(c aws.Credential) {
-	p.line("\n  %s", p.awsTitle(c))
+	p.title("%s", p.awsTitle(c))
 
 	var kind string
 	switch c.Origin {
@@ -254,7 +299,7 @@ func (p *printer) awsCredential(c aws.Credential) {
 	}
 	p.detail("%s in %s", kind, p.awsLocation(c.Locations[0]))
 	if c.Kind == aws.Other {
-		p.detail("its ID isn't in the format AWS uses, so it may belong to another service")
+		p.unsure("its ID isn't in the format AWS uses, so it may belong to another service")
 	}
 	for _, l := range c.Locations[1:] {
 		p.detail("same key also in %s", p.awsLocation(l))
@@ -269,19 +314,19 @@ func (p *printer) awsCredential(c aws.Credential) {
 			p.detail("the refresh token stored beside it may renew it without the user")
 		}
 	case c.Kind == aws.Temporary:
-		p.detail("its expiry isn't stored, so it may already have expired")
+		p.unsure("its expiry isn't stored, so it may already have expired")
 	}
 	if c.Role != nil {
 		p.detail("it is a session of %s", role(c.Role.Name, c.Role.Account))
 	} else if c.Account != "" {
 		if c.AccountGuessed {
-			p.detail("account %s (guessed from the key ID)", account(c.Account))
+			p.unsure("account %s (guessed from the key ID)", account(c.Account))
 		} else {
 			p.detail("account %s", account(c.Account))
 		}
 	}
 	p.roles(c.Roles)
-	p.detail(unknownReach)
+	p.unsure(unknownReach)
 }
 
 func (p *printer) roles(roles []aws.Role) {
@@ -315,7 +360,7 @@ func (p *printer) ssoTitle(s aws.SSOSession) string {
 }
 
 func (p *printer) ssoSession(s aws.SSOSession) {
-	p.line("\n  %s", p.ssoTitle(s))
+	p.title("%s", p.ssoTitle(s))
 	switch {
 	case s.Expires.IsZero():
 		p.detail("saved in %s. Its expiry isn't stored", p.path(s.Path))
@@ -336,7 +381,7 @@ func (p *printer) ssoSession(s aws.SSOSession) {
 		p.detail("opens at least %s (configured: profile %s, %s)", role(r.Name, r.Account), quote(r.Profile), p.at(r.Path, r.Line))
 	}
 	p.roles(s.Chain)
-	p.detail("the sign-in may allow more than the config lists")
+	p.unsure("the sign-in may allow more than the config lists")
 }
 
 var tokenKinds = map[github.Kind][2]string{
@@ -367,7 +412,7 @@ func (p *printer) token(t github.Token) {
 	if t.User != "" {
 		title += ", user " + Clean(t.User)
 	}
-	p.line("\n  %s", title)
+	p.title("%s", title)
 	p.detail("in %s", p.githubLocation(t.Locations[0]))
 	for _, l := range t.Locations[1:] {
 		p.detail("same token also in %s", p.githubLocation(l))
@@ -377,7 +422,7 @@ func (p *printer) token(t github.Token) {
 		life += ". GitHub stopped accepting passwords for git in 2021"
 	}
 	p.detail("%s", life)
-	p.detail("what it opens: unknown offline")
+	p.unsure("what it opens: unknown offline")
 }
 
 // hostName returns how a host is shown: its real name, and its alias if that
@@ -397,7 +442,7 @@ func hostName(h sshscan.Host) string {
 }
 
 func (p *printer) sshKey(c keyfile.Credential, res sshscan.Result) {
-	p.line("\n  SSH key %s", p.path(c.Locations[0].Path))
+	p.title("SSH key %s", p.path(c.Locations[0].Path))
 
 	keyType := "key of unknown type"
 	if c.KeyType != "" {
@@ -492,7 +537,11 @@ func (p *printer) sshKey(c keyfile.Credential, res sshscan.Result) {
 			if h.GitHub {
 				text += ". What it reaches there: unknown offline"
 			}
-			p.detail("%s", text)
+			if use.Guessed || h.GitHub {
+				p.unsure("%s", text)
+			} else {
+				p.detail("%s", text)
+			}
 		}
 	}
 	if total > shown {
@@ -507,9 +556,9 @@ func (p *printer) sshKey(c keyfile.Credential, res sshscan.Result) {
 			}
 		}
 		if named != "" {
-			p.detail("what it opens: unknown. A Match block that was skipped names it (%s)", named)
+			p.unsure("what it opens: unknown. A Match block that was skipped names it (%s)", named)
 		} else {
-			p.detail("what it opens: unknown. No config line that was read names it")
+			p.unsure("what it opens: unknown. No config line that was read names it")
 		}
 	}
 	for _, n := range c.Notes {
@@ -526,7 +575,7 @@ func (p *printer) heldElsewhere(res sshscan.Result) {
 				continue
 			}
 			if first {
-				p.line("\nPRIVATE HALF HELD ELSEWHERE")
+				p.head("\nPRIVATE HALF HELD ELSEWHERE")
 				first = false
 			}
 			p.line("  %s uses %s, a public key. The private half is not in a file here: a password manager or ssh-agent may hold it.", hostName(h), p.path(use.File))

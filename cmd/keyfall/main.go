@@ -1,0 +1,138 @@
+// Command keyfall shows what an attacker could reach with the credentials on
+// one laptop.
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/Allgoodok/keyfall/internal/render/text"
+	"github.com/Allgoodok/keyfall/internal/scan"
+	sshscan "github.com/Allgoodok/keyfall/internal/scan/ssh"
+)
+
+var version = "0.1.0-dev"
+
+// Exit codes. Finding keys is not an error.
+const (
+	exitOK     = 0
+	exitFailed = 1
+	exitUsage  = 2
+)
+
+const usage = `keyfall shows what falls next if someone gets into this laptop.
+
+  keyfall            same as keyfall scan
+  keyfall scan       text result in the terminal
+  keyfall version
+
+  --home PATH        use another home directory
+  --verbose          include ignored items and reasons
+`
+
+func main() {
+	os.Exit(run(os.Args[1:], environ(), os.Stdout, os.Stderr))
+}
+
+// environ returns the process environment as a map. It is read here and
+// nowhere else, so that everything below takes its environment as a value.
+func environ() map[string]string {
+	env := map[string]string{}
+	for _, kv := range os.Environ() {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			env[k] = v
+		}
+	}
+	return env
+}
+
+func run(args []string, env map[string]string, stdout, stderr io.Writer) int {
+	cmd := "scan"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd, args = args[0], args[1:]
+	}
+	switch cmd {
+	case "scan":
+		return runScan(args, env, stdout, stderr)
+	case "version":
+		fmt.Fprintln(stdout, "keyfall", version)
+		return exitOK
+	case "help":
+		fmt.Fprint(stdout, usage)
+		return exitOK
+	}
+	fmt.Fprintf(stderr, "keyfall: unknown command %q\n\n%s", text.Clean(cmd), usage)
+	return exitUsage
+}
+
+func runScan(args []string, env map[string]string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("keyfall scan", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	homeFlag := fs.String("home", "", "use another home directory")
+	verbose := fs.Bool("verbose", false, "include ignored items and reasons")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(stdout, usage)
+			return exitOK
+		}
+		fmt.Fprintf(stderr, "keyfall: %s\n\n%s", text.Clean(err.Error()), usage)
+		return exitUsage
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "keyfall: unexpected argument %q\n\n%s", text.Clean(fs.Arg(0)), usage)
+		return exitUsage
+	}
+
+	var home scan.Home
+	switch {
+	case *homeFlag != "":
+		// An invented home directory. The environment is ignored, or a test
+		// would pick up settings from the real machine.
+		home = scan.Home{Dir: *homeFlag, Env: map[string]string{}, Confined: true}
+	case requireHome:
+		fmt.Fprintln(stderr, "keyfall: this build scans only a directory given with --home")
+		return exitUsage
+	default:
+		dir := env["HOME"]
+		if dir == "" {
+			var err error
+			if dir, err = os.UserHomeDir(); err != nil {
+				fmt.Fprintln(stderr, "keyfall: can't find the home directory. Give one with --home")
+				return exitFailed
+			}
+		}
+		home = scan.Home{Dir: dir, Env: env}
+	}
+	abs, err := filepath.Abs(home.Dir)
+	if err != nil {
+		fmt.Fprintf(stderr, "keyfall: %s isn't a usable path\n", text.Clean(home.Dir))
+		return exitFailed
+	}
+	home.Dir = abs
+	if fi, err := os.Stat(home.Dir); err != nil || !fi.IsDir() {
+		fmt.Fprintf(stderr, "keyfall: %s isn't a directory\n", text.Clean(home.Dir))
+		return exitFailed
+	}
+
+	if os.Geteuid() == 0 {
+		fmt.Fprintln(stderr, "keyfall: running as administrator isn't needed. Continuing.")
+	}
+
+	r := scan.NewReader(home)
+	result := sshscan.Keys(r)
+	text.Keys(stdout, text.Input{
+		Home:     home.Dir,
+		Result:   result,
+		Problems: r.Problems(),
+		Checked:  r.Checked(),
+		Verbose:  *verbose,
+		Now:      time.Now(),
+	})
+	return exitOK
+}

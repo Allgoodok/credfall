@@ -1,0 +1,13 @@
+# Built programs
+/keyfall
+/dist/
+
+# Go
+*.test
+*.out
+coverage.*
+
+# Editors and the operating system
+.DS_Store
+.idea/
+.vscode/

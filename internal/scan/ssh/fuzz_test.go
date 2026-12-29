@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Allgoodok/keyfall/internal/scan"
+	"github.com/Allgoodok/credfall/internal/scan"
 )
 
 // The config reader never panics or stalls, whatever the file holds, and

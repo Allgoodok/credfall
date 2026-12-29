@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Allgoodok/keyfall/internal/scan"
-	"github.com/Allgoodok/keyfall/internal/testhome"
+	"github.com/Allgoodok/credfall/internal/scan"
+	"github.com/Allgoodok/credfall/internal/testhome"
 )
 
 func reader(h *testhome.Home, confined bool) *scan.Reader {

@@ -7,7 +7,7 @@ package ini
 import (
 	"strings"
 
-	"github.com/Allgoodok/keyfall/internal/secret"
+	"github.com/Allgoodok/credfall/internal/secret"
 )
 
 // Value is one setting. A setting that holds a secret has Secret set and

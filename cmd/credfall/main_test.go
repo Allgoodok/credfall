@@ -8,14 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Allgoodok/keyfall/internal/testhome"
+	"github.com/Allgoodok/credfall/internal/testhome"
 )
 
-// keyfall runs a command the way main does, with an empty environment.
+// credfall runs a command the way main does, with an empty environment.
 //
 // Every test that scans must pass --home with an invented home directory.
 // No test may scan a real one.
-func keyfall(t *testing.T, args ...string) (code int, stdout, stderr string) {
+func credfall(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	code = run(args, map[string]string{}, &out, &errOut)
@@ -24,7 +24,7 @@ func keyfall(t *testing.T, args ...string) (code int, stdout, stderr string) {
 
 func mustScan(t *testing.T, h *testhome.Home, extra ...string) string {
 	t.Helper()
-	code, out, errOut := keyfall(t, append([]string{"scan", "--home", h.Dir}, extra...)...)
+	code, out, errOut := credfall(t, append([]string{"scan", "--home", h.Dir}, extra...)...)
 	if code != exitOK {
 		t.Fatalf("scan exited with %d: %s", code, errOut)
 	}
@@ -150,9 +150,9 @@ func TestBlocker6NothingIsChanged(t *testing.T) {
 	}
 	for _, args := range commands {
 		before := h.Hash()
-		keyfall(t, args...)
+		credfall(t, args...)
 		if after := h.Hash(); after != before {
-			t.Errorf("keyfall %s changed the home directory", strings.Join(args[:1], " "))
+			t.Errorf("credfall %s changed the home directory", strings.Join(args[:1], " "))
 		}
 	}
 }
@@ -252,7 +252,7 @@ func TestNoKeyBytesInOutput(t *testing.T) {
 	h, files := richHome(t)
 	var printed string
 	for _, args := range [][]string{{"scan", "--home", h.Dir}, {"scan", "--home", h.Dir, "--verbose"}} {
-		_, out, errOut := keyfall(t, args...)
+		_, out, errOut := credfall(t, args...)
 		printed += out + errOut
 	}
 	const window = 12
@@ -299,7 +299,7 @@ func TestNothingFound(t *testing.T) {
 	}
 
 	empty := &testhome.Home{Dir: t.TempDir()}
-	code, out, _ := keyfall(t, "scan", "--home", empty.Dir)
+	code, out, _ := credfall(t, "scan", "--home", empty.Dir)
 	if code != exitOK || !strings.Contains(out, "Not on this machine: ") || !strings.Contains(out, ", ~/.ssh\n") {
 		t.Errorf("a home with no .ssh folder: code=%d\n%s", code, out)
 	}
@@ -334,16 +334,16 @@ func TestExitCodes(t *testing.T) {
 		{[]string{"evil\x1b[31m"}, exitUsage},
 	}
 	for _, c := range cases {
-		code, _, errOut := keyfall(t, c.args...)
+		code, _, errOut := credfall(t, c.args...)
 		if code != c.want {
-			t.Errorf("keyfall %q exited with %d, want %d", c.args, code, c.want)
+			t.Errorf("credfall %q exited with %d, want %d", c.args, code, c.want)
 		}
 		if strings.Contains(errOut, "\x1b") {
-			t.Errorf("keyfall %q printed a raw control character", c.args)
+			t.Errorf("credfall %q printed a raw control character", c.args)
 		}
 	}
 
-	if _, out, _ := keyfall(t, "version"); !strings.HasPrefix(out, "keyfall ") {
+	if _, out, _ := credfall(t, "version"); !strings.HasPrefix(out, "credfall ") {
 		t.Errorf("version printed %q", out)
 	}
 }

@@ -1,4 +1,4 @@
-// Command keyfall shows what an attacker could reach with the credentials on
+// Command credfall shows what an attacker could reach with the credentials on
 // one laptop.
 package main
 
@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Allgoodok/keyfall/internal/render/text"
-	"github.com/Allgoodok/keyfall/internal/scan"
-	"github.com/Allgoodok/keyfall/internal/scan/finders"
+	"github.com/Allgoodok/credfall/internal/render/text"
+	"github.com/Allgoodok/credfall/internal/scan"
+	"github.com/Allgoodok/credfall/internal/scan/finders"
 )
 
 var version = "0.1.0-dev"
@@ -26,14 +26,14 @@ const (
 	exitUsage  = 2
 )
 
-const usage = `keyfall shows what falls next if someone gets into this laptop.
+const usage = `credfall shows what falls next if someone gets into this laptop.
 
-  keyfall            same as keyfall scan
-  keyfall scan       text result in the terminal
-  keyfall version
+  credfall            same as credfall scan
+  credfall scan       text result in the terminal
+  credfall version
 
-  --home PATH        use another home directory
-  --verbose          include ignored items and reasons
+  --home PATH         use another home directory
+  --verbose           include ignored items and reasons
 `
 
 func main() {
@@ -61,18 +61,18 @@ func run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 	case "scan":
 		return runScan(args, env, stdout, stderr)
 	case "version":
-		fmt.Fprintln(stdout, "keyfall", version)
+		fmt.Fprintln(stdout, "credfall", version)
 		return exitOK
 	case "help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
 	}
-	fmt.Fprintf(stderr, "keyfall: unknown command %q\n\n%s", text.Clean(cmd), usage)
+	fmt.Fprintf(stderr, "credfall: unknown command %q\n\n%s", text.Clean(cmd), usage)
 	return exitUsage
 }
 
 func runScan(args []string, env map[string]string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("keyfall scan", flag.ContinueOnError)
+	fs := flag.NewFlagSet("credfall scan", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	homeFlag := fs.String("home", "", "use another home directory")
 	verbose := fs.Bool("verbose", false, "include ignored items and reasons")
@@ -81,11 +81,11 @@ func runScan(args []string, env map[string]string, stdout, stderr io.Writer) int
 			fmt.Fprint(stdout, usage)
 			return exitOK
 		}
-		fmt.Fprintf(stderr, "keyfall: %s\n\n%s", text.Clean(err.Error()), usage)
+		fmt.Fprintf(stderr, "credfall: %s\n\n%s", text.Clean(err.Error()), usage)
 		return exitUsage
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(stderr, "keyfall: unexpected argument %q\n\n%s", text.Clean(fs.Arg(0)), usage)
+		fmt.Fprintf(stderr, "credfall: unexpected argument %q\n\n%s", text.Clean(fs.Arg(0)), usage)
 		return exitUsage
 	}
 
@@ -94,7 +94,7 @@ func runScan(args []string, env map[string]string, stdout, stderr io.Writer) int
 	if homeGiven && *homeFlag == "" {
 		// An empty value, as from an unset shell variable, must never fall
 		// through to the real home directory.
-		fmt.Fprintf(stderr, "keyfall: --home needs a directory\n\n%s", usage)
+		fmt.Fprintf(stderr, "credfall: --home needs a directory\n\n%s", usage)
 		return exitUsage
 	}
 
@@ -105,14 +105,14 @@ func runScan(args []string, env map[string]string, stdout, stderr io.Writer) int
 		// would pick up settings from the real machine.
 		home = scan.Home{Dir: *homeFlag, Env: map[string]string{}, Confined: true}
 	case requireHome:
-		fmt.Fprintln(stderr, "keyfall: this build scans only a directory given with --home")
+		fmt.Fprintln(stderr, "credfall: this build scans only a directory given with --home")
 		return exitUsage
 	default:
 		dir := env["HOME"]
 		if dir == "" {
 			var err error
 			if dir, err = os.UserHomeDir(); err != nil {
-				fmt.Fprintln(stderr, "keyfall: can't find the home directory. Give one with --home")
+				fmt.Fprintln(stderr, "credfall: can't find the home directory. Give one with --home")
 				return exitFailed
 			}
 		}
@@ -120,17 +120,17 @@ func runScan(args []string, env map[string]string, stdout, stderr io.Writer) int
 	}
 	abs, err := filepath.Abs(home.Dir)
 	if err != nil {
-		fmt.Fprintf(stderr, "keyfall: %s isn't a usable path\n", text.Clean(home.Dir))
+		fmt.Fprintf(stderr, "credfall: %s isn't a usable path\n", text.Clean(home.Dir))
 		return exitFailed
 	}
 	home.Dir = abs
 	if fi, err := os.Stat(home.Dir); err != nil || !fi.IsDir() {
-		fmt.Fprintf(stderr, "keyfall: %s isn't a directory\n", text.Clean(home.Dir))
+		fmt.Fprintf(stderr, "credfall: %s isn't a directory\n", text.Clean(home.Dir))
 		return exitFailed
 	}
 
 	if os.Geteuid() == 0 {
-		fmt.Fprintln(stderr, "keyfall: running as administrator isn't needed. Continuing.")
+		fmt.Fprintln(stderr, "credfall: running as administrator isn't needed. Continuing.")
 	}
 
 	text.List(stdout, finders.Run(home, time.Now()), text.Options{Verbose: *verbose, Color: wantColor(env, stdout)})

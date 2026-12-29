@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Allgoodok/keyfall/internal/testhome"
+	"github.com/Allgoodok/credfall/internal/testhome"
 )
 
 // Acme's invented home directory gives the list worked out by hand from

@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Allgoodok/keyfall/internal/keyfile"
-	"github.com/Allgoodok/keyfall/internal/testhome"
+	"github.com/Allgoodok/credfall/internal/keyfile"
+	"github.com/Allgoodok/credfall/internal/testhome"
 )
 
 // FuzzParse checks that no input makes the key reader crash, and that a

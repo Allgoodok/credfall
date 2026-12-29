@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Allgoodok/keyfall/internal/secret"
-	"github.com/Allgoodok/keyfall/internal/testhome"
+	"github.com/Allgoodok/credfall/internal/secret"
+	"github.com/Allgoodok/credfall/internal/testhome"
 )
 
 // A file that is indented throughout is read, as the AWS CLI reads it.

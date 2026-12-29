@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Allgoodok/keyfall/internal/testhome"
+	"github.com/Allgoodok/credfall/internal/testhome"
 )
 
 // A build with the sandbox tag refuses to scan without --home. HOME points at
@@ -21,10 +21,10 @@ func TestSandboxBuildRequiresHome(t *testing.T) {
 		var out, errOut bytes.Buffer
 		code := run(args, map[string]string{"HOME": h.Dir}, &out, &errOut)
 		if code != exitUsage {
-			t.Errorf("keyfall %q exited with %d, want %d", args, code, exitUsage)
+			t.Errorf("credfall %q exited with %d, want %d", args, code, exitUsage)
 		}
 		if out.Len() != 0 || strings.Contains(errOut.String(), k.Fingerprint) {
-			t.Errorf("keyfall %q scanned without --home:\n%s", args, out.String())
+			t.Errorf("credfall %q scanned without --home:\n%s", args, out.String())
 		}
 	}
 }

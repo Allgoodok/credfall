@@ -4,10 +4,10 @@ package finders
 import (
 	"time"
 
-	"github.com/Allgoodok/keyfall/internal/scan"
-	"github.com/Allgoodok/keyfall/internal/scan/aws"
-	"github.com/Allgoodok/keyfall/internal/scan/github"
-	sshscan "github.com/Allgoodok/keyfall/internal/scan/ssh"
+	"github.com/Allgoodok/credfall/internal/scan"
+	"github.com/Allgoodok/credfall/internal/scan/aws"
+	"github.com/Allgoodok/credfall/internal/scan/github"
+	sshscan "github.com/Allgoodok/credfall/internal/scan/ssh"
 )
 
 // Results is everything the finders found.

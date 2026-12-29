@@ -1,4 +1,4 @@
-module github.com/Allgoodok/keyfall
+module github.com/Allgoodok/credfall
 
 go 1.27.5
 

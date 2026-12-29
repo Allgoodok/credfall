@@ -7,8 +7,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/Allgoodok/keyfall/internal/keyfile"
-	"github.com/Allgoodok/keyfall/internal/testhome"
+	"github.com/Allgoodok/credfall/internal/keyfile"
+	"github.com/Allgoodok/credfall/internal/testhome"
 )
 
 func testhomeFuture() time.Time { return time.Now().Add(24 * time.Hour) }

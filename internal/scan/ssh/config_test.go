@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Allgoodok/keyfall/internal/scan"
-	"github.com/Allgoodok/keyfall/internal/secret"
-	"github.com/Allgoodok/keyfall/internal/testhome"
+	"github.com/Allgoodok/credfall/internal/scan"
+	"github.com/Allgoodok/credfall/internal/secret"
+	"github.com/Allgoodok/credfall/internal/testhome"
 )
 
 func findEnv(t *testing.T, h *testhome.Home, env map[string]string) (Result, []scan.Problem) {

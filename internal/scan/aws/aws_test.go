@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Allgoodok/keyfall/internal/scan"
-	"github.com/Allgoodok/keyfall/internal/testhome"
+	"github.com/Allgoodok/credfall/internal/scan"
+	"github.com/Allgoodok/credfall/internal/testhome"
 )
 
 var now = time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)

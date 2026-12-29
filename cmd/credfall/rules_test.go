@@ -151,7 +151,7 @@ func TestImportRulesCatchViolations(t *testing.T) {
 		{"internal/render/web/server.go", `package web; import "os/exec"; var _ = exec.Command`, 1},
 		{"internal/scan/aws/x.go", `package aws; import _ "github.com/aws/aws-sdk-go-v2/service/sts"`, 1},
 		{"internal/render/text/x.go", `package text; func f(s interface{ Reveal() []byte }) { _ = s.Reveal() }`, 1},
-		{"cmd/keyfall/main.go", `package main; import ("net"; "os/exec"); var _ net.Conn; var _ = exec.Command`, 2},
+		{"cmd/credfall/main.go", `package main; import ("net"; "os/exec"); var _ net.Conn; var _ = exec.Command`, 2},
 
 		{"internal/online/aws.go", `package online; import ("net/http"; _ "github.com/aws/aws-sdk-go-v2/service/sts"); var _ = http.Get; func f(s interface{ Reveal() []byte }) { _ = s.Reveal() }`, 0},
 		{"internal/render/web/server.go", `package web; import "net/http"; var _ = http.Get`, 0},

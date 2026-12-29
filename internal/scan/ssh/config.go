@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Allgoodok/keyfall/internal/scan"
+	"github.com/Allgoodok/credfall/internal/scan"
 )
 
 const (

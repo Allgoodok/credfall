@@ -1,16 +1,16 @@
-# keyfall
+# credfall
 
 If someone got into this laptop, what falls next?
 
-`keyfall` reads the AWS, GitHub and SSH credentials stored in your home directory and lists what each one opens, as far as the files on the laptop say. It makes no connections and never shows a key's value.
+`credfall` reads the AWS, GitHub and SSH credentials stored in your home directory and lists what each one opens, as far as the files on the laptop say. It makes no connections and never shows a key's value.
 
-`keyfall` is a working name and may change before the first release.
+The name may still change before the first release.
 
 ## Status
 
 Early. This is what exists today:
 
-- `keyfall scan` finds AWS keys and SSO sign-ins, GitHub tokens and SSH private keys, and prints them as a plain list with the roles and servers that local settings link them to.
+- `credfall scan` finds AWS keys and SSO sign-ins, GitHub tokens and SSH private keys, and prints them as a plain list with the roles and servers that local settings link them to.
 
 This is planned and not built yet:
 
@@ -26,7 +26,7 @@ There is no release yet. The output format will change.
 This is a scan of an invented home directory for a made-up company. The tests build it, with keys generated on the spot.
 
 ```text
-$ keyfall scan --verbose
+$ credfall scan --verbose
 Found 4 credentials on this laptop: 1 AWS, 1 GitHub, 2 SSH.
 
 AWS
@@ -70,19 +70,19 @@ No connections were made. No key values are shown or saved.
 You need Go 1.27.5 or newer.
 
 ```sh
-git clone https://github.com/Allgoodok/keyfall
-cd keyfall
-go build ./cmd/keyfall
-./keyfall
+git clone https://github.com/Allgoodok/credfall
+cd credfall
+go build ./cmd/credfall
+./credfall
 ```
 
 ```text
-keyfall            same as keyfall scan
-keyfall scan       text result in the terminal
-keyfall version
+credfall            same as credfall scan
+credfall scan       text result in the terminal
+credfall version
 
---home PATH        use another home directory
---verbose          include ignored items and reasons
+--home PATH         use another home directory
+--verbose           include ignored items and reasons
 ```
 
 The result is coloured when it goes to a terminal. Set `NO_COLOR` to any value to turn colour off. Output to a file or a pipe is always plain text.
@@ -160,8 +160,8 @@ The list is a lower bound, not the whole picture.
 
 ## Other tools
 
-- [`blastradius`](https://github.com/howardhsieh/blastradius) covers many more services than `keyfall` does, can check with each service what a key is allowed to do, and writes SARIF. If you want breadth, start there. `keyfall` covers three areas and tries to go further inside them without connecting: AWS role chains, SSO sessions, SSH config with jump hosts, and matching private keys to public halves by content.
-- [GitGuardian](https://www.gitguardian.com) and its `ggshield` scanner look for secrets in code, commits and files, across hundreds of secret types. That answers "where did I leak a secret?". `keyfall` asks a different question: "what do the credentials on this machine open?".
+- [`blastradius`](https://github.com/howardhsieh/blastradius) covers many more services than `credfall` does, can check with each service what a key is allowed to do, and writes SARIF. If you want breadth, start there. `credfall` covers three areas and tries to go further inside them without connecting: AWS role chains, SSO sessions, SSH config with jump hosts, and matching private keys to public halves by content.
+- [GitGuardian](https://www.gitguardian.com) and its `ggshield` scanner look for secrets in code, commits and files, across hundreds of secret types. That answers "where did I leak a secret?". `credfall` asks a different question: "what do the credentials on this machine open?".
 
 ## Development
 

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Allgoodok/keyfall/internal/scan"
-	"github.com/Allgoodok/keyfall/internal/testhome"
+	"github.com/Allgoodok/credfall/internal/scan"
+	"github.com/Allgoodok/credfall/internal/testhome"
 )
 
 func find(t *testing.T, h *testhome.Home, env map[string]string) (Result, []scan.Problem) {

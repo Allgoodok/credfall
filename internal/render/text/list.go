@@ -6,12 +6,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Allgoodok/keyfall/internal/keyfile"
-	"github.com/Allgoodok/keyfall/internal/scan/aws"
-	"github.com/Allgoodok/keyfall/internal/scan/finders"
-	"github.com/Allgoodok/keyfall/internal/scan/github"
-	sshscan "github.com/Allgoodok/keyfall/internal/scan/ssh"
-	"github.com/Allgoodok/keyfall/internal/secret"
+	"github.com/Allgoodok/credfall/internal/keyfile"
+	"github.com/Allgoodok/credfall/internal/scan/aws"
+	"github.com/Allgoodok/credfall/internal/scan/finders"
+	"github.com/Allgoodok/credfall/internal/scan/github"
+	sshscan "github.com/Allgoodok/credfall/internal/scan/ssh"
+	"github.com/Allgoodok/credfall/internal/secret"
 )
 
 // Footer is printed at the end of every result.

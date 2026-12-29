@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Allgoodok/keyfall/internal/render/text"
-	"github.com/Allgoodok/keyfall/internal/scan"
-	"github.com/Allgoodok/keyfall/internal/scan/finders"
-	"github.com/Allgoodok/keyfall/internal/testhome"
+	"github.com/Allgoodok/credfall/internal/render/text"
+	"github.com/Allgoodok/credfall/internal/scan"
+	"github.com/Allgoodok/credfall/internal/scan/finders"
+	"github.com/Allgoodok/credfall/internal/testhome"
 )
 
 // leakHome is an invented home directory with a unique generated value in
@@ -417,8 +417,8 @@ func TestBlocker1NoSecretIsEverPrinted(t *testing.T) {
 	}
 	var scanOutput string
 	for _, args := range commands {
-		_, out, errOut := keyfall(t, args...)
-		l.check(t, "keyfall "+args[0], out+errOut)
+		_, out, errOut := credfall(t, args...)
+		l.check(t, "credfall "+args[0], out+errOut)
 		if len(args) == 4 && args[3] == "--verbose" {
 			scanOutput = out
 		}

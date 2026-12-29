@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Allgoodok/keyfall/internal/keyfile"
-	"github.com/Allgoodok/keyfall/internal/scan"
-	"github.com/Allgoodok/keyfall/internal/secret"
+	"github.com/Allgoodok/credfall/internal/keyfile"
+	"github.com/Allgoodok/credfall/internal/scan"
+	"github.com/Allgoodok/credfall/internal/secret"
 )
 
 // KeyState says what an IdentityFile setting points to.

@@ -4,8 +4,8 @@ import (
 	"io/fs"
 	"testing"
 
-	"github.com/Allgoodok/keyfall/internal/keyfile"
-	"github.com/Allgoodok/keyfall/internal/testhome"
+	"github.com/Allgoodok/credfall/internal/keyfile"
+	"github.com/Allgoodok/credfall/internal/testhome"
 )
 
 func file(path string, mode fs.FileMode, data []byte) keyfile.File {

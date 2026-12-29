@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Allgoodok/keyfall/internal/scan"
-	"github.com/Allgoodok/keyfall/internal/scan/ini"
-	"github.com/Allgoodok/keyfall/internal/secret"
+	"github.com/Allgoodok/credfall/internal/scan"
+	"github.com/Allgoodok/credfall/internal/scan/ini"
+	"github.com/Allgoodok/credfall/internal/secret"
 )
 
 // Location is where something was found: a file and line, or a variable in

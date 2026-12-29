@@ -50,10 +50,10 @@ func TestBlocker2PublicKeysAreNotCredentials(t *testing.T) {
 	h.WriteMode(".ssh/known_hosts", append(testhome.KnownHostsLine("bastion.example.com", ed), testhome.HashedKnownHostsLine(t, rsaKey)...), 0o644)
 
 	out := mustScan(t, h)
-	if !strings.Contains(out, "No private SSH keys found") {
+	if !strings.Contains(out, "No usable AWS, GitHub or SSH keys found in the standard places.") {
 		t.Errorf("public material was reported as a credential:\n%s", out)
 	}
-	if strings.Contains(out, "private SSH key\n") || strings.Contains(out, "private SSH keys\n") {
+	if strings.Contains(out, "Found ") || strings.Contains(out, "SSH key ") {
 		t.Errorf("a count of private keys was printed:\n%s", out)
 	}
 	if strings.Contains(out, "COULDN'T CHECK") {
@@ -79,7 +79,7 @@ func TestBlocker3MisnamedPrivateKeyIsFound(t *testing.T) {
 	h.WriteMode(".ssh/id_rsa.pub", k.OpenSSH(t), 0o644)
 
 	out := mustScan(t, h)
-	if !strings.Contains(out, "1 private SSH key\n") || !strings.Contains(out, "~/.ssh/id_rsa.pub") {
+	if !strings.Contains(out, "Found 1 credential on this laptop: 1 SSH.\n") || !strings.Contains(out, "~/.ssh/id_rsa.pub") {
 		t.Errorf("the private key named id_rsa.pub was not found:\n%s", out)
 	}
 	if !strings.Contains(out, k.Fingerprint) || !strings.Contains(out, "no passphrase") {
@@ -166,9 +166,9 @@ func TestScanOfRichHome(t *testing.T) {
 		// credentials remain: Ed25519, RSA, DSA, the ECDSA key in PuTTY
 		// form, the same ECDSA key paired only by guess, and the encrypted
 		// file nothing identifies.
-		"6 private SSH keys\n",
+		"Found 6 credentials on this laptop: 6 SSH.\n",
 		// Ed25519 in three formats and through a link is one credential.
-		"~/.ssh/id_ed25519\n",
+		"SSH key ~/.ssh/id_ed25519\n",
 		"same key also at ~/.ssh/id_ed25519.copy",
 		"same key also at ~/.ssh/link-to-key",
 		"same key also at ~/.ssh/putty-locked.ppk",
@@ -190,7 +190,9 @@ func TestScanOfRichHome(t *testing.T) {
 		"~/.ssh/agent.pipe: not a regular file; not opened",
 		"Ignored 5 public keys (harmless on their own).",
 		"known_hosts lists 1 server key.",
-		"Checked: ~/.ssh",
+		"Checked: ~/.aws/credentials, ~/.ssh\n",
+		// The config names the Ed25519 key for the bastion.
+		"opens bastion.example.com (alias bastion) (configured: ~/.ssh/config line 3)",
 		"No connections were made. No key values are shown or saved.",
 	} {
 		if !strings.Contains(out, want) {
@@ -212,7 +214,7 @@ func TestBrokenInputDoesNotStopTheScan(t *testing.T) {
 	h.Write(".ssh/z-good", k.OpenSSH(t))
 
 	out := mustScan(t, h)
-	if !strings.Contains(out, "1 private SSH key\n") || !strings.Contains(out, "~/.ssh/z-good") {
+	if !strings.Contains(out, "Found 1 credential on this laptop: 1 SSH.\n") || !strings.Contains(out, "~/.ssh/z-good") {
 		t.Errorf("the good key was lost:\n%s", out)
 	}
 	if !strings.Contains(out, "~/.ssh/a-broken line 1") || !strings.Contains(out, "~/.ssh/c-huge: larger than 1 MB") {
@@ -276,7 +278,7 @@ func TestHomeIsNotEscaped(t *testing.T) {
 	h.Symlink(target, ".ssh/id_ed25519")
 
 	out := mustScan(t, h)
-	if !strings.Contains(out, "No private SSH keys found") {
+	if !strings.Contains(out, "No usable AWS, GitHub or SSH keys found in the standard places.") {
 		t.Errorf("a key outside the home directory was read:\n%s", out)
 	}
 	if !strings.Contains(out, "~/.ssh/id_ed25519: points outside the directory given with --home; not read") {
@@ -290,13 +292,13 @@ func TestHomeIsNotEscaped(t *testing.T) {
 func TestNothingFound(t *testing.T) {
 	h := testhome.New(t)
 	out := mustScan(t, h)
-	if !strings.Contains(out, "No private SSH keys found in the standard places.") || !strings.Contains(out, "Checked: ~/.ssh") {
+	if !strings.Contains(out, "No usable AWS, GitHub or SSH keys found in the standard places.") || !strings.Contains(out, "Checked: ~/.ssh\n") {
 		t.Errorf("unexpected output:\n%s", out)
 	}
 
 	empty := &testhome.Home{Dir: t.TempDir()}
 	code, out, _ := keyfall(t, "scan", "--home", empty.Dir)
-	if code != exitOK || !strings.Contains(out, "~/.ssh (doesn't exist)") {
+	if code != exitOK || !strings.Contains(out, "Not on this machine: ") || !strings.Contains(out, ", ~/.ssh\n") {
 		t.Errorf("a home with no .ssh folder: code=%d\n%s", code, out)
 	}
 }
@@ -321,6 +323,11 @@ func TestExitCodes(t *testing.T) {
 		{[]string{"scan", "--home", h.Dir, "--no-such-flag"}, exitUsage},
 		{[]string{"scan", "--home", h.Dir, "stray"}, exitUsage},
 		{[]string{"scan", "--home"}, exitUsage},
+		// An empty value, as from an unset shell variable, must never fall
+		// through to the real home directory.
+		{[]string{"scan", "--home", ""}, exitUsage},
+		{[]string{"--home="}, exitUsage},
+		{[]string{"scan", "--home", "", "--verbose"}, exitUsage},
 		{[]string{"frobnicate"}, exitUsage},
 		{[]string{"evil\x1b[31m"}, exitUsage},
 	}

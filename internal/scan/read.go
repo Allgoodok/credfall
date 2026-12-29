@@ -73,7 +73,10 @@ type Reader struct {
 	root     string
 	seen     map[string]string
 	problems []Problem
+	known    map[Problem]bool
 	checked  []string
+	missing  []string
+	subdirs  map[string][]string
 }
 
 // NewReader returns a Reader for home.
@@ -82,7 +85,7 @@ func NewReader(home Home) *Reader {
 	if real, err := filepath.EvalSymlinks(home.Dir); err == nil {
 		root = real
 	}
-	return &Reader{home: home, root: root, seen: map[string]string{}}
+	return &Reader{home: home, root: root, seen: map[string]string{}, known: map[Problem]bool{}, subdirs: map[string][]string{}}
 }
 
 // Home returns the home the Reader was made for.
@@ -91,51 +94,179 @@ func (r *Reader) Home() Home { return r.home }
 // Problems returns everything that could not be checked, in order.
 func (r *Reader) Problems() []Problem { return r.problems }
 
-// Checked returns the places that were looked at.
+// Checked returns the standard places that exist and were looked at.
 func (r *Reader) Checked() []string { return r.checked }
 
-// AddProblem records something that could not be checked.
+// Missing returns the standard places that don't exist on this machine.
+func (r *Reader) Missing() []string { return r.missing }
+
+// AddProblem records something that could not be checked. The same problem
+// is recorded once, however often it is met.
 func (r *Reader) AddProblem(path string, line int, reason string) {
-	r.problems = append(r.problems, Problem{Path: path, Line: line, Reason: reason})
+	p := Problem{Path: path, Line: line, Reason: reason}
+	if r.known[p] {
+		return
+	}
+	r.known[p] = true
+	r.problems = append(r.problems, p)
 }
 
-func (r *Reader) outside(real string) bool {
-	if !r.home.Confined {
-		return false
+// under returns path relative to dir, if path is dir or inside it.
+func under(dir, path string) (string, bool) {
+	rel, err := filepath.Rel(dir, filepath.Clean(path))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
 	}
-	rel, err := filepath.Rel(r.root, real)
-	return err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return rel, true
+}
+
+// inHome returns path relative to the home directory, if it is inside it as
+// written. The home directory may itself be reached through a link, so both
+// of its names count.
+func (r *Reader) inHome(path string) (string, bool) {
+	if rel, ok := under(r.home.Dir, path); ok {
+		return rel, true
+	}
+	return under(r.root, path)
+}
+
+// Allowed reports whether path, as written, is inside the home directory
+// when the scan is confined to it. It doesn't touch the file system.
+func (r *Reader) Allowed(path string) bool {
+	if !r.home.Confined {
+		return true
+	}
+	_, ok := r.inHome(path)
+	return ok
 }
 
 const reasonOutside = "points outside the directory given with --home; not read"
 
-// resolve follows links in path and records a problem if that fails.
-func (r *Reader) resolve(path string) (string, bool) {
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		reason := "can't be opened"
-		if li, lerr := os.Lstat(path); lerr == nil && li.Mode()&fs.ModeSymlink != 0 {
-			reason = "is a link that leads nowhere"
-		} else if errors.Is(err, fs.ErrNotExist) {
-			reason = "doesn't exist"
-		} else if errors.Is(err, fs.ErrPermission) {
-			reason = "no permission to read"
+// place says what was found at a path.
+type place int
+
+const (
+	found place = iota
+	absent
+	dangling // a link whose target doesn't exist
+	outside  // outside the directory given with --home
+	denied
+	failed
+)
+
+// maxLinks is how many links are followed to reach one file.
+const maxLinks = 40
+
+// locate follows the links in path and returns the real path.
+//
+// In a confined scan it never looks at anything outside the home directory.
+// It walks the path one part at a time and reads each link itself, so a link
+// that leaves the home directory is refused before its target is touched.
+// Whether that target exists therefore can't change the result.
+func (r *Reader) locate(path string) (string, place) {
+	if !r.home.Confined {
+		real, err := filepath.EvalSymlinks(path)
+		switch {
+		case err == nil:
+			return real, found
+		case errors.Is(err, fs.ErrPermission):
+			return "", denied
+		case errors.Is(err, fs.ErrNotExist):
+			if li, lerr := os.Lstat(path); lerr == nil && li.Mode()&fs.ModeSymlink != 0 {
+				return "", dangling
+			}
+			return "", absent
 		}
-		r.AddProblem(path, 0, reason)
-		return "", false
+		return "", failed
 	}
-	if r.outside(real) {
-		r.AddProblem(path, 0, reasonOutside)
-		return "", false
+
+	rel, ok := r.inHome(path)
+	if !ok {
+		return "", outside
 	}
-	return real, true
+	cur, parts, links := r.root, splitPath(rel), 0
+	for len(parts) > 0 {
+		next := filepath.Join(cur, parts[0])
+		li, err := os.Lstat(next)
+		switch {
+		case err == nil:
+		case errors.Is(err, fs.ErrPermission):
+			return "", denied
+		case errors.Is(err, fs.ErrNotExist):
+			if links > 0 {
+				return "", dangling
+			}
+			return "", absent
+		default:
+			return "", failed
+		}
+		if li.Mode()&fs.ModeSymlink == 0 {
+			cur, parts = next, parts[1:]
+			continue
+		}
+		if links++; links > maxLinks {
+			// Links that lead back to each other.
+			return "", dangling
+		}
+		target, err := os.Readlink(next)
+		if err != nil {
+			return "", failed
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(cur, target)
+		}
+		rel, ok := r.inHome(target)
+		if !ok {
+			return "", outside
+		}
+		cur, parts = r.root, append(splitPath(rel), parts[1:]...)
+	}
+	return cur, found
+}
+
+func splitPath(rel string) []string {
+	var parts []string
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if part != "" && part != "." {
+			parts = append(parts, part)
+		}
+	}
+	return parts
+}
+
+// resolve is locate, recording a problem when the path can't be used.
+func (r *Reader) resolve(path string) (string, bool) {
+	real, where := r.locate(path)
+	reason := ""
+	switch where {
+	case found:
+		return real, true
+	case absent:
+		reason = "doesn't exist"
+	case dangling:
+		reason = "is a link that leads nowhere"
+	case outside:
+		reason = reasonOutside
+	case denied:
+		reason = "no permission to read"
+	default:
+		reason = "can't be opened"
+	}
+	r.AddProblem(path, 0, reason)
+	return "", false
+}
+
+// Exists reports whether something is at path, without opening it.
+func (r *Reader) Exists(path string) bool {
+	_, where := r.locate(path)
+	return where == found
 }
 
 // List returns the names of the entries in dir that are not directories, in
 // order. A directory that doesn't exist is not a problem.
 func (r *Reader) List(dir string) []string {
-	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
-		r.checked = append(r.checked, dir+" (doesn't exist)")
+	if _, where := r.locate(dir); where == absent {
+		r.missing = append(r.missing, dir)
 		return nil
 	}
 	real, ok := r.resolve(dir)
@@ -152,14 +283,75 @@ func (r *Reader) List(dir string) []string {
 		return nil
 	}
 	r.checked = append(r.checked, dir)
-	var names []string
+	var names, dirs []string
 	for _, e := range entries {
-		if !e.IsDir() {
+		if e.IsDir() {
+			dirs = append(dirs, e.Name())
+		} else {
 			names = append(names, e.Name())
 		}
 	}
 	sort.Strings(names)
+	sort.Strings(dirs)
+	r.subdirs[dir] = dirs
 	return names
+}
+
+// Subdirs returns the names of the directories inside dir, after List(dir).
+func (r *Reader) Subdirs(dir string) []string { return r.subdirs[dir] }
+
+// MaxMatches is the most paths one pattern may expand to.
+const MaxMatches = 1000
+
+func hasMeta(part string) bool { return strings.ContainsAny(part, "*?[") }
+
+// Glob expands a pattern that may use *, ? and [...] in any part of its
+// path. The paths come back as written, not with links followed. The second
+// result is true if part of the pattern led outside the home directory of a
+// confined scan. Nothing there is listed.
+func (r *Reader) Glob(pattern string) (matches []string, wentOutside bool) {
+	if !filepath.IsAbs(pattern) {
+		return nil, false
+	}
+	var expand func(base string, parts []string)
+	expand = func(base string, parts []string) {
+		for len(parts) > 0 && !hasMeta(parts[0]) {
+			base, parts = filepath.Join(base, parts[0]), parts[1:]
+		}
+		real, where := r.locate(base)
+		switch {
+		case where == outside:
+			wentOutside = true
+			return
+		case where != found:
+			return
+		case len(parts) == 0:
+			if len(matches) < MaxMatches {
+				matches = append(matches, base)
+			}
+			return
+		}
+		entries, err := os.ReadDir(real)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			name := e.Name()
+			// As in the shell, * doesn't match a name that starts with a dot.
+			if strings.HasPrefix(name, ".") && !strings.HasPrefix(parts[0], ".") {
+				continue
+			}
+			if ok, err := filepath.Match(parts[0], name); err != nil || !ok {
+				continue
+			}
+			if len(matches) >= MaxMatches {
+				return
+			}
+			expand(filepath.Join(base, name), parts[1:])
+		}
+	}
+	expand(string(filepath.Separator), splitPath(pattern))
+	return matches, wentOutside
 }
 
 // Read reads one file.
@@ -222,4 +414,18 @@ func (r *Reader) Read(path string) (File, Status) {
 		return skip("more than 10,000 lines; not read")
 	}
 	return File{Path: path, Real: real, First: path, Mode: fi.Mode(), Data: data}, OK
+}
+
+// ReadKnown reads a file at a standard location. A file that doesn't exist
+// is not a problem: it is noted as absent.
+func (r *Reader) ReadKnown(path string) (File, Status) {
+	if _, where := r.locate(path); where == absent {
+		r.missing = append(r.missing, path)
+		return File{Path: path}, Skipped
+	}
+	f, status := r.Read(path)
+	if status != Skipped {
+		r.checked = append(r.checked, path)
+	}
+	return f, status
 }

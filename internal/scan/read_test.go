@@ -2,7 +2,9 @@ package scan_test
 
 import (
 	"bytes"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -185,8 +187,83 @@ func TestList(t *testing.T) {
 	if len(r.Problems()) != 0 {
 		t.Errorf("a missing directory is not a problem: %v", r.Problems())
 	}
-	checked := strings.Join(r.Checked(), "|")
-	if !strings.Contains(checked, ".ssh") || !strings.Contains(checked, ".aws (doesn't exist)") {
+	checked := strings.Join(r.Checked(), "|") + " missing: " + strings.Join(r.Missing(), "|")
+	if !strings.HasSuffix(strings.Join(r.Checked(), "|"), ".ssh") || !strings.HasSuffix(checked, ".aws") {
 		t.Errorf("checked places are %q", checked)
+	}
+}
+
+// A confined scan gives the same answer whether or not the place a link
+// leaves for exists. It never looks there.
+func TestConfinedScanNeverLooksOutside(t *testing.T) {
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "credentials"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(target string) string {
+		home := t.TempDir()
+		if err := os.Symlink(target, filepath.Join(home, ".aws")); err != nil {
+			t.Fatal(err)
+		}
+		r := scan.NewReader(scan.Home{Dir: home, Confined: true})
+		var out []string
+		_, status := r.ReadKnown(filepath.Join(home, ".aws", "credentials"))
+		out = append(out, fmt.Sprint(status, r.Exists(filepath.Join(home, ".aws", "credentials")), r.List(filepath.Join(home, ".aws"))))
+		matches, wentOutside := r.Glob(filepath.Join(home, ".aws", "*"))
+		out = append(out, fmt.Sprint(matches, wentOutside))
+		matches, wentOutside = r.Glob(filepath.Join(home, "*", "credentials"))
+		out = append(out, fmt.Sprint(matches, wentOutside))
+		for _, p := range r.Problems() {
+			out = append(out, strings.TrimPrefix(p.Path, home)+": "+p.Reason)
+		}
+		out = append(out, fmt.Sprint(len(r.Checked()), len(r.Missing())))
+		return strings.Join(out, "\n")
+	}
+	exists, missing := run(outside), run(filepath.Join(outside, "no-such-folder"))
+	if exists != missing {
+		t.Errorf("the result depends on what is outside the home directory:\n%s\n--- and ---\n%s", exists, missing)
+	}
+	if !strings.Contains(exists, "/.aws/credentials: points outside the directory given with --home; not read") || strings.Contains(exists, "true") && !strings.Contains(exists, "[] true") {
+		t.Errorf("result:\n%s", exists)
+	}
+}
+
+// Glob expands patterns in any part of a path, in order, and stays inside.
+func TestGlob(t *testing.T) {
+	home := t.TempDir()
+	for _, rel := range []string{"a/one.conf", "a/two.conf", "a/.hidden.conf", "a/skip.txt", "b/three.conf", "plain"} {
+		path := filepath.Join(home, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := scan.NewReader(scan.Home{Dir: home, Confined: true})
+	for pattern, want := range map[string]string{
+		"a/*.conf":     "a/one.conf a/two.conf",
+		"*/*.conf":     "a/one.conf a/two.conf b/three.conf",
+		"a/.*.conf":    "a/.hidden.conf",
+		"plain":        "plain",
+		"a/t?o.conf":   "a/two.conf",
+		"a/[ot]*.conf": "a/one.conf a/two.conf",
+		"missing/*":    "",
+		"a/[":          "",
+	} {
+		matches, wentOutside := r.Glob(filepath.Join(home, pattern))
+		var got []string
+		for _, m := range matches {
+			got = append(got, strings.TrimPrefix(m, home+"/"))
+		}
+		if strings.Join(got, " ") != want || wentOutside {
+			t.Errorf("Glob(%q) = %v, outside %v; want %q", pattern, got, wentOutside, want)
+		}
+	}
+	if matches, wentOutside := r.Glob("/*"); len(matches) != 0 || !wentOutside {
+		t.Errorf("a pattern outside the home directory gave %v, outside %v", matches, wentOutside)
+	}
+	if matches, _ := r.Glob("relative/*"); len(matches) != 0 {
+		t.Errorf("a relative pattern gave %v", matches)
 	}
 }

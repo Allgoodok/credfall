@@ -29,6 +29,10 @@ jobs:
         run: go test -tags sandbox ./...
       - name: Fuzz the key reader briefly
         run: go test -run '^$' -fuzz FuzzParse -fuzztime 20s ./internal/keyfile/
+      - name: Fuzz the INI reader briefly
+        run: go test -run '^$' -fuzz FuzzParse -fuzztime 15s ./internal/scan/ini/
+      - name: Fuzz the SSH config reader briefly
+        run: go test -run '^$' -fuzz FuzzConfig -fuzztime 15s ./internal/scan/ssh/
 
   build:
     runs-on: ubuntu-latest

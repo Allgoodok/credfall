@@ -14,7 +14,7 @@ import (
 
 	"github.com/Allgoodok/keyfall/internal/render/text"
 	"github.com/Allgoodok/keyfall/internal/scan"
-	sshscan "github.com/Allgoodok/keyfall/internal/scan/ssh"
+	"github.com/Allgoodok/keyfall/internal/scan/finders"
 )
 
 var version = "0.1.0-dev"
@@ -89,9 +89,18 @@ func runScan(args []string, env map[string]string, stdout, stderr io.Writer) int
 		return exitUsage
 	}
 
+	homeGiven := false
+	fs.Visit(func(f *flag.Flag) { homeGiven = homeGiven || f.Name == "home" })
+	if homeGiven && *homeFlag == "" {
+		// An empty value, as from an unset shell variable, must never fall
+		// through to the real home directory.
+		fmt.Fprintf(stderr, "keyfall: --home needs a directory\n\n%s", usage)
+		return exitUsage
+	}
+
 	var home scan.Home
 	switch {
-	case *homeFlag != "":
+	case homeGiven:
 		// An invented home directory. The environment is ignored, or a test
 		// would pick up settings from the real machine.
 		home = scan.Home{Dir: *homeFlag, Env: map[string]string{}, Confined: true}
@@ -124,15 +133,6 @@ func runScan(args []string, env map[string]string, stdout, stderr io.Writer) int
 		fmt.Fprintln(stderr, "keyfall: running as administrator isn't needed. Continuing.")
 	}
 
-	r := scan.NewReader(home)
-	result := sshscan.Keys(r)
-	text.Keys(stdout, text.Input{
-		Home:     home.Dir,
-		Result:   result,
-		Problems: r.Problems(),
-		Checked:  r.Checked(),
-		Verbose:  *verbose,
-		Now:      time.Now(),
-	})
+	text.List(stdout, finders.Run(home, time.Now()), *verbose)
 	return exitOK
 }

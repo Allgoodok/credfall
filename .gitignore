@@ -11,3 +11,6 @@ coverage.*
 .DS_Store
 .idea/
 .vscode/
+
+# The private planning document. It is never committed.
+/HANDOVER.md

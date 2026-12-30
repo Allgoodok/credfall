@@ -65,6 +65,18 @@ func violations(file string, src []byte) ([]string, error) {
 			out = append(out, file+" imports os/exec")
 		}
 	}
+	// The other ways to start a program, which need no os/exec.
+	if file != browserGo {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				switch sel.Sel.Name {
+				case "StartProcess", "ForkExec", "PtraceForkExec":
+					out = append(out, file+" starts a program with "+sel.Sel.Name)
+				}
+			}
+			return true
+		})
+	}
 	if !inDir(file, onlineDir) && !inDir(file, secretDir) {
 		ast.Inspect(f, func(n ast.Node) bool {
 			if call, ok := n.(*ast.CallExpr); ok {
@@ -156,6 +168,8 @@ func TestImportRulesCatchViolations(t *testing.T) {
 		{"internal/online/aws.go", `package online; import ("net/http"; _ "github.com/aws/aws-sdk-go-v2/service/sts"); var _ = http.Get; func f(s interface{ Reveal() []byte }) { _ = s.Reveal() }`, 0},
 		{"internal/render/web/server.go", `package web; import "net/http"; var _ = http.Get`, 0},
 		{"internal/render/web/browser.go", `package web; import "os/exec"; var _ = exec.Command`, 0},
+		{"internal/render/web/server.go", `package web; import "os"; var _ = os.StartProcess`, 1},
+		{"internal/scan/x.go", `package x; import "syscall"; var _ = syscall.ForkExec`, 1},
 		{"internal/secret/secret.go", `package secret; type S struct{}; func (S) Reveal() []byte { return nil }; func f(s S) { _ = s.Reveal() }`, 0},
 		{"internal/scan/x.go", `package x; import "net/url"; var _ = url.Parse`, 0},
 		{"internal/scan/x.go", `package x; import "os"; var _ = os.Open`, 0},

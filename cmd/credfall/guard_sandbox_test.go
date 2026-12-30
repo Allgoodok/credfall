@@ -17,7 +17,7 @@ func TestSandboxBuildRequiresHome(t *testing.T) {
 	h := testhome.New(t)
 	h.Write(".ssh/id_ed25519", k.OpenSSH(t))
 
-	for _, args := range [][]string{{}, {"scan"}, {"scan", "--verbose"}, {"--verbose"}} {
+	for _, args := range [][]string{{}, {"scan"}, {"scan", "--verbose"}, {"--verbose"}, {"map", "--no-open"}, {"map", "--no-open", "--share"}} {
 		var out, errOut bytes.Buffer
 		code := run(args, map[string]string{"HOME": h.Dir}, &out, &errOut)
 		if code != exitUsage {

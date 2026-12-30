@@ -430,6 +430,25 @@ func TestBlocker1NoSecretIsEverPrinted(t *testing.T) {
 		}
 	}
 
+	// The picture: what "map" prints, and the page and data it serves.
+	// "demo" reads nothing, and is run with this home directory as HOME to
+	// show it.
+	for _, args := range [][]string{
+		{"map", "--no-open", "--home", l.Dir},
+		{"map", "--no-open", "--share", "--home", l.Dir},
+		{"demo", "--no-open"},
+	} {
+		p := browse(t, map[string]string{"HOME": l.Dir}, false, args...)
+		if p.code != exitOK || len(p.files["/data.json"]) < 1000 {
+			t.Fatalf("credfall %s served no picture: exit %d", args[0], p.code)
+		}
+		l.check(t, "the picture of credfall "+args[0], p.all())
+		// The same 42 credentials and 49 things as the text below.
+		if args[0] == "map" && !strings.Contains(p.files["/data.json"], `"headline":"42 keys. At least 49 things fall."`) {
+			t.Errorf("credfall %s: the picture is not of the invented home", args[0])
+		}
+	}
+
 	// The test proves nothing unless the files were read. Each of these
 	// lines comes from one of the places a secret sits in.
 	for _, want := range []string{

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -73,7 +74,9 @@ func TestBlocker2PublicKeysAreNotCredentials(t *testing.T) {
 	if strings.Contains(out, "COULDN'T CHECK") {
 		t.Errorf("valid public material was listed as a problem:\n%s", out)
 	}
-	if strings.Contains(strings.ToLower(out), "safe") {
+	// Without the fingerprints: they are random letters, which now and
+	// then spell a word.
+	if strings.Contains(strings.ToLower(regexp.MustCompile(`SHA256:[A-Za-z0-9+/]{43}`).ReplaceAllString(out, "")), "safe") {
 		t.Errorf("the output must never say the user is safe:\n%s", out)
 	}
 
@@ -168,6 +171,20 @@ func TestBlocker6NothingIsChanged(t *testing.T) {
 		credfall(t, args...)
 		if after := h.Hash(); after != before {
 			t.Errorf("credfall %s changed the home directory", strings.Join(args[:1], " "))
+		}
+	}
+	// The commands that serve the picture, fetched as a browser does.
+	for _, args := range [][]string{
+		{"map", "--no-open", "--home", h.Dir},
+		{"map", "--no-open", "--share", "--home", h.Dir},
+		{"demo", "--no-open"},
+	} {
+		before := h.Hash()
+		if p := browse(t, map[string]string{"HOME": h.Dir}, false, args...); p.code != exitOK || p.files["/data.json"] == "" {
+			t.Errorf("credfall %s served no picture: exit %d", args[0], p.code)
+		}
+		if after := h.Hash(); after != before {
+			t.Errorf("credfall %s changed the home directory", args[0])
 		}
 	}
 }

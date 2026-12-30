@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Allgoodok/credfall/internal/render/text"
+	"github.com/Allgoodok/credfall/internal/render/web"
 	"github.com/Allgoodok/credfall/internal/report"
 	"github.com/Allgoodok/credfall/internal/scan"
 	"github.com/Allgoodok/credfall/internal/scan/finders"
@@ -77,18 +78,23 @@ func TestHostileConfigStaysSmall(t *testing.T) {
 		if err := text.JSON(&js, rep); err != nil {
 			t.Fatal(err)
 		}
+		// The picture's data, too.
+		page, err := web.Data(rep, web.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
 		took := time.Since(start)
 		// The config was read, and not skipped for its size.
 		if !strings.Contains(out.String(), c.want) {
 			t.Errorf("%s: the output lacks %q", name, c.want)
 		}
-		t.Logf("%s: %s, %d nodes, %d edges, %d bytes of text, %d of JSON", name, took.Round(time.Millisecond), len(rep.Graph.Nodes), len(rep.Graph.Edges), out.Len(), js.Len())
+		t.Logf("%s: %s, %d nodes, %d edges, %d bytes of text, %d of JSON, %d for the picture", name, took.Round(time.Millisecond), len(rep.Graph.Nodes), len(rep.Graph.Edges), out.Len(), js.Len(), len(page))
 		// The run without the race detector checks the time.
 		if took > 20*time.Second && !slow {
 			t.Errorf("%s: took %s", name, took)
 		}
-		if len(rep.Graph.Edges) > 200_000 || js.Len() > 64<<20 {
-			t.Errorf("%s: %d edges, %d bytes of JSON", name, len(rep.Graph.Edges), js.Len())
+		if len(rep.Graph.Edges) > 200_000 || js.Len() > 64<<20 || len(page) > 64<<20 {
+			t.Errorf("%s: %d edges, %d bytes of JSON, %d for the picture", name, len(rep.Graph.Edges), js.Len(), len(page))
 		}
 	}
 }

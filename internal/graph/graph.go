@@ -393,6 +393,27 @@ func (p *plan) lost(out int32, full []bool) []int32 {
 	return lost
 }
 
+// Falls returns, for each credential that can be reached, every node that
+// can no longer be reached once that credential is taken out. The credential
+// itself is not in its list. The picture uses this to fade what a cut
+// protects, so that it shows the same answer as the count.
+func (g *Graph) Falls() map[NodeID][]NodeID {
+	p := g.plan()
+	full := p.reach(-1)
+	out := map[NodeID][]NodeID{}
+	for i, n := range g.Nodes {
+		if n.Type != Credential || !full[i] || p.index[n.ID] != int32(i) {
+			continue
+		}
+		list := []NodeID{}
+		for _, at := range p.lost(int32(i), full) {
+			list = append(list, g.Nodes[at].ID)
+		}
+		out[n.ID] = list
+	}
+	return out
+}
+
 // confidence returns, for each reached node, how sure the best way to it is.
 // A way is only as strong as its weakest edge.
 func (p *plan) confidence(reached []bool) []Confidence {

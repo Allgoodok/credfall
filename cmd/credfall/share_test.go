@@ -149,6 +149,18 @@ func TestShareReplacesEveryName(t *testing.T) {
 		}
 	}
 
+	// The picture gets its names replaced in the same place, before the
+	// data for the page is made, so the real ones are not in what is served.
+	pic := browse(t, map[string]string{}, false, "map", "--share", "--no-open", "--home", h.Dir)
+	if !strings.Contains(pic.files["/data.json"], `"footer":"credfall, names replaced. `) || !strings.Contains(pic.files["/data.json"], "role-1") {
+		t.Errorf("the shared picture doesn't say that names were replaced")
+	}
+	for _, name := range hidden {
+		if strings.Contains(strings.ToLower(pic.all()), strings.ToLower(name)) {
+			t.Errorf("map --share: %q is in what was printed or served", name)
+		}
+	}
+
 	// The same shape: the same lines in the same places, with the same
 	// numbers, and one more line that says the names were replaced.
 	realLines, sharedLines := strings.Split(real, "\n"), strings.Split(shared, "\n")

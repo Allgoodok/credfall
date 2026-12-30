@@ -38,6 +38,11 @@ jobs:
         run: go vet ./... && go vet -tags sandbox ./...
       - name: Test
         run: go test -race ./...
+        env:
+          # The test that runs the picture's script needs a JavaScript
+          # engine. The runners come with one. Without this, a missing
+          # engine would skip the test without a word.
+          CREDFALL_NEED_JS: "1"
       - name: Test the sandbox build
         run: go test -tags sandbox ./...
       - name: Fuzz the key reader briefly
@@ -49,8 +54,9 @@ jobs:
       - name: Fuzz the way from an SSH config to the output briefly
         run: go test -run '^$' -fuzz FuzzConfigToOutput -fuzztime 15s ./internal/render/text/
 
-  # Blocker 4: run the program under strace and check that a scan creates no
-  # internet socket. strace exists on Linux only.
+  # Blocker 4: run the program under strace. A scan may create no internet
+  # socket. "map" and "demo" may bind to 127.0.0.1 only and connect nowhere.
+  # strace exists on Linux only.
   no-connections:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -63,8 +69,8 @@ jobs:
           go-version-file: go.mod
       - name: Install strace
         run: command -v strace || (sudo apt-get update && sudo apt-get install -y strace)
-      - name: Scan under strace
-        run: go test -count=1 -v -run 'TestBlocker4|TestInternetCalls' ./cmd/credfall/
+      - name: Run every command under strace
+        run: go test -count=1 -v -run 'TestBlocker4|TestInternetCalls|TestPictureFaults' ./cmd/credfall/
         env:
           # Without strace the test fails. It never skips here.
           CREDFALL_NEED_STRACE: "1"

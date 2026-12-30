@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>credfall</title>
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<header>
+  <div>
+    <p id="banner" hidden></p>
+    <h1 id="headline">credfall</h1>
+    <p id="subline" role="status" aria-live="polite"></p>
+  </div>
+  <button id="cut" type="button" aria-pressed="false" hidden>Cut this</button>
+</header>
+<main id="stack">
+  <svg id="nodes" role="group" aria-label="The keys on this laptop and what they open"></svg>
+  <svg id="lines" role="group" aria-label="How each step is known"></svg>
+</main>
+<div id="below">
+  <div id="about" aria-live="polite"></div>
+  <ul id="legend" aria-label="How to read the lines">
+    <li><svg class="sample" viewBox="0 0 40 8" aria-hidden="true"><path class="stroke solid" d="M1 4H39"/></svg>solid: found on this laptop</li>
+    <li><svg class="sample" viewBox="0 0 40 8" aria-hidden="true"><path class="stroke dashed" d="M1 4H39"/></svg>dashed: a settings file says so, not tested</li>
+    <li><svg class="sample" viewBox="0 0 40 8" aria-hidden="true"><path class="stroke dotted" d="M1 4H39"/></svg>dotted: worked out, not read</li>
+    <li><span class="mark" aria-hidden="true">?</span>unknown from here on</li>
+  </ul>
+  <ul id="notes"></ul>
+  <footer><span id="footer"></span> <a id="team" rel="noopener noreferrer" hidden>Want this for your whole team?</a></footer>
+</div>
+<noscript><p>The picture needs JavaScript. Nothing is loaded from outside this laptop.</p></noscript>
+<script src="page.js"></script>
+</body>
+</html>

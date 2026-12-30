@@ -22,6 +22,14 @@ var now = time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
 // them.
 var colourCode = regexp.MustCompile(`\x1b\[(0|1|1;36|1;31|33|2)m`)
 
+// A key's fingerprint is random letters, which now and then spell a word.
+// Checks for a word the output must not hold leave fingerprints out.
+var fingerprint = regexp.MustCompile(`SHA256:[A-Za-z0-9+/]{43}`)
+
+func saysSafe(out string) bool {
+	return strings.Contains(strings.ToLower(fingerprint.ReplaceAllString(out, "")), "safe")
+}
+
 func show(t *testing.T, h *testhome.Home, env map[string]string, verbose bool) string {
 	t.Helper()
 	if env == nil {
@@ -146,7 +154,7 @@ credential_process = /usr/local/bin/get-keys
 	if strings.Contains(out, "Role11") || strings.Contains(out, "Role12") {
 		t.Errorf("more than 10 roles are listed for one credential")
 	}
-	if strings.Contains(strings.ToLower(out), "safe") {
+	if saysSafe(out) {
 		t.Errorf("the output must never say the user is safe")
 	}
 }
@@ -266,7 +274,7 @@ func TestPrintNothingFound(t *testing.T) {
 		"Not on this machine: ~/.aws/config, ~/.aws/credentials, ~/.aws/cli/cache, ~/.aws/login/cache, ~/.aws/sso/cache, ~/.config/gh/hosts.yml, ~/.git-credentials, ~/.config/git/credentials, ~/.netrc\n",
 		"No connections were made. No key values are shown or saved.\n",
 	)
-	if strings.Contains(strings.ToLower(out), "safe") {
+	if saysSafe(out) {
 		t.Errorf("the output must never say the user is safe")
 	}
 }
@@ -398,7 +406,8 @@ func TestPrintChains(t *testing.T) {
 		"     ├─ opens web.example.com (alias w1) as u (configured: ~/.ssh/config line 4)\n     └─ opens web.example.com (alias w3) as root (configured: ~/.ssh/config line 13)\n",
 		"CUT THIS FIRST\n  SSH key ~/.ssh/a. Best cut from what we can see: without it, 2 of the 2 things above can't be reached.\n",
 	)
-	if strings.Contains(out, "w2") {
+	// Not just "w2": the key's fingerprint is random and may hold that.
+	if strings.Contains(out, "alias w2") || strings.Contains(out, "opens w2") {
 		t.Errorf("the second name for the same door is listed:\n%s", out)
 	}
 

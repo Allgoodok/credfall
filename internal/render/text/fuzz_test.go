@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Allgoodok/credfall/internal/render/text"
+	"github.com/Allgoodok/credfall/internal/render/web"
 	"github.com/Allgoodok/credfall/internal/report"
 	"github.com/Allgoodok/credfall/internal/scan"
 	"github.com/Allgoodok/credfall/internal/scan/finders"
@@ -54,11 +55,15 @@ func FuzzConfigToOutput(f *testing.F) {
 		if err := text.JSON(&js, rep); err != nil {
 			t.Fatal(err)
 		}
+		page, err := web.Data(rep, web.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if took := time.Since(start); took > 10*time.Second {
 			t.Fatalf("took %s", took)
 		}
 
-		for _, r := range plain.String() + replaced.String() + js.String() {
+		for _, r := range plain.String() + replaced.String() + js.String() + string(page) {
 			if (r < 0x20 && r != '\n') || r == 0x7f || (r >= 0x80 && r < 0xa0) {
 				t.Fatalf("control character %U in the output", r)
 			}
@@ -83,6 +88,45 @@ func FuzzConfigToOutput(f *testing.F) {
 		}
 		if a.Things == 0 || (a.Best >= 0 && a.Cuts[a.Best].Protects == 0) {
 			t.Fatalf("things %d, best %d", a.Things, a.Best)
+		}
+
+		// The picture draws no node twice, holds no markup, and fades for
+		// each key exactly as many things as the count says it protects.
+		var pic struct {
+			Nodes []struct{ ID, Type string }
+			Cuts  map[string]struct{ Falls []string }
+		}
+		if err := json.Unmarshal(page, &pic); err != nil {
+			t.Fatalf("the picture's data is not valid: %v", err)
+		}
+		if bytes.ContainsAny(page, "<>&") {
+			t.Fatalf("the picture's data holds markup")
+		}
+		types := map[string]string{}
+		for _, n := range pic.Nodes {
+			if types[n.ID] != "" {
+				t.Fatalf("the picture draws %s twice", n.ID)
+			}
+			types[n.ID] = n.Type
+		}
+		// Everything that can be reached is drawn. A jump host that no key
+		// opens is not.
+		for id := range a.Reached {
+			if types[string(id)] == "" {
+				t.Fatalf("the picture leaves out %s, which can be reached", id)
+			}
+		}
+		for _, c := range a.Cuts {
+			fades := 0
+			for _, id := range pic.Cuts[string(c.Credential)].Falls {
+				switch types[id] {
+				case "role", "host", "repo", "store", "unknown":
+					fades++
+				}
+			}
+			if fades != c.Protects {
+				t.Fatalf("cutting %s fades %d things in the picture, and protects %d by the count", c.Credential, fades, c.Protects)
+			}
 		}
 
 		// Replacing the names changes no number and moves no line.

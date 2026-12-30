@@ -319,6 +319,16 @@ func TestCutMatchesPlainRecount(t *testing.T) {
 			if protects != c.Protects {
 				t.Fatalf("round %d: %s protects %d by the plain way and %d by the quick way\n%+v", round, c.Credential, protects, c.Protects, g)
 			}
+			// What falls is the same set, of every type of node.
+			falls := map[NodeID]bool{}
+			for _, id := range g.Falls()[c.Credential] {
+				falls[id] = true
+			}
+			for _, n := range g.Nodes {
+				if want := full[n.ID] && !without[n.ID] && n.ID != c.Credential; want != falls[n.ID] {
+					t.Fatalf("round %d: without %s, %s falls by the plain way: %v, by the quick way: %v\n%+v", round, c.Credential, n.ID, want, falls[n.ID], g)
+				}
+			}
 		}
 	}
 }

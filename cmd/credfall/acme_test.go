@@ -58,7 +58,7 @@ SSH
 
 CUT THIS FIRST
   AWS key KEYID, profile "ci". Best cut from what we can see: without it, at least 7 of the 12 things above can't be reached.
-  Better: replace the stored key with a short-lived sign-in such as AWS SSO, then revoke the old key in AWS.
+  Better: replace it with a sign-in that expires, such as IAM Identity Center (AWS SSO). Then revoke the old key by making it inactive in IAM, which can be undone if something still uses it.
 
 UNKNOWN REACH
   1 key has unknown reach and may matter more than this shows: GitHub classic personal token for github.com, user acme-dev.
@@ -109,7 +109,7 @@ SSH
 
 CUT THIS FIRST
   AWS key AKIA…, profile "profile-1". Best cut from what we can see: without it, at least 7 of the 12 things above can't be reached.
-  Better: replace the stored key with a short-lived sign-in such as AWS SSO, then revoke the old key in AWS.
+  Better: replace it with a sign-in that expires, such as IAM Identity Center (AWS SSO). Then revoke the old key by making it inactive in IAM, which can be undone if something still uses it.
 
 UNKNOWN REACH
   1 key has unknown reach and may matter more than this shows: GitHub classic personal token for github.com, user user-1.
@@ -241,7 +241,7 @@ func TestScanOfAcmeJSON(t *testing.T) {
 	if got.Format != 1 || s.Credentials != 4 || s.Things != 12 || !s.AtLeast || s.LeadFurther != 4 || len(s.Cuts) != 4 {
 		t.Errorf("summary: %+v", s)
 	}
-	if b := got.BestCut; b == nil || b.Protects != 7 || b.Of != 12 || !b.AtLeast || !strings.HasPrefix(b.Label, "AWS key AKIA…") || !strings.HasPrefix(b.Advice, "Better: replace the stored key") {
+	if b := got.BestCut; b == nil || b.Protects != 7 || b.Of != 12 || !b.AtLeast || !strings.HasPrefix(b.Label, "AWS key AKIA…") || !strings.HasPrefix(b.Advice, "Better: replace it with a sign-in that expires") {
 		t.Errorf("best cut: %+v", got.BestCut)
 	}
 	// The "ci" key protects 7, the token 1, the locked key 1 and the

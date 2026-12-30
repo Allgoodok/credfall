@@ -14,21 +14,27 @@ import (
 	"github.com/Allgoodok/credfall/internal/secret"
 )
 
-// The advice for a best cut: one fixed sentence for each situation. Each
-// says "replace, then revoke", because removing a key that is in use breaks
-// things. None gives a command.
+// The advice for a best cut: fixed sentences for each situation. They say
+// "replace, then revoke", because removing a key that is in use breaks
+// things. None says to delete anything and none gives a command.
+//
+// One situation can't follow that order: a token an app got by signing in.
+// GitHub ends such a token only by ending every token of that app, the new
+// one too. So that advice says to revoke first, and what it will sign out.
 const (
-	adviceAWSStored    = "Better: replace the stored key with a short-lived sign-in such as AWS SSO, then revoke the old key in AWS."
-	adviceAWSEnv       = "Better: replace the key in the environment with a short-lived sign-in such as AWS SSO, then revoke the old key in AWS."
-	adviceAWSTemporary = "It is a temporary key and ends by itself. To end it sooner, revoke in AWS the sessions issued before now for the role or user it belongs to."
+	adviceAWSStored    = "Better: replace it with a sign-in that expires, such as IAM Identity Center (AWS SSO). Then revoke the old key by making it inactive in IAM, which can be undone if something still uses it."
+	adviceAWSEnv       = "Better: find what puts this key in the environment and give that a sign-in that expires, such as IAM Identity Center (AWS SSO). Then revoke the old key by making it inactive in IAM, which can be undone if something still uses it."
+	adviceAWSTemporary = "It is a temporary key and ends by itself. To end it sooner, revoke in AWS the active sessions of the role or user it belongs to."
 	adviceAWSLogin     = "Better: sign out of AWS on this laptop when the work is done, so the saved sign-in can't be renewed."
 	adviceAWSOther     = "Better: find which service this key belongs to, replace it there, then revoke the old key."
-	adviceSSO          = "Better: sign out of AWS SSO when the work is done, and keep its sessions short, so a saved sign-in is worth less."
-	adviceTokenOwn     = "Better: replace it with a fine-grained token limited to the repositories it needs, then revoke the old token on GitHub."
-	adviceTokenApp     = "Better: sign in again with a tool that keeps its token in the system keychain, then revoke the old token on GitHub."
-	advicePassword     = "Better: replace the stored password with a fine-grained token limited to the repositories it needs, then change the password on GitHub."
-	adviceSSHOpen      = "Better: replace it with a key that has a passphrase or is held on a hardware key, then remove the old public key from the servers."
-	adviceSSHLocked    = "Its passphrase slows an attacker down. For more, replace it with a key held on a hardware key, then remove the old public key from the servers."
+	adviceSSO          = "Better: sign out of IAM Identity Center (AWS SSO) when the work is done, and keep its sessions short, so a saved sign-in is worth less."
+	adviceTokenOwn     = "Better: replace it with a fine-grained token that expires and is limited to the repositories it needs, then revoke the old token on GitHub."
+	adviceTokenFine    = "It is already the narrower kind of token. Check on GitHub that it expires and covers only the repositories it needs. To end it, replace it, then revoke the old token on GitHub."
+	adviceTokenApp     = "Better: on GitHub, revoke the access of the app that made it. That ends the app's tokens on every device, so sign in again afterwards, with a tool that keeps its token in the system keychain."
+	adviceTokenShort   = "This kind normally ends by itself within hours. To end it sooner, revoke on GitHub the access of the app it belongs to."
+	advicePassword     = "Better: replace the stored password with a fine-grained token that expires and is limited to the repositories it needs, then change the password on GitHub."
+	adviceSSHOpen      = "Better: replace it with a key that has a passphrase or is held on a hardware key, then remove the old public key from every server and account that accepts it."
+	adviceSSHLocked    = "Its passphrase slows an attacker down, unless an agent on this laptop already holds the key unlocked. For more, replace it with a key held on a hardware key, then remove the old public key from every server and account that accepts it."
 )
 
 const (
@@ -264,10 +270,10 @@ func (b *builder) ssoSession(s aws.SSOSession) {
 
 var tokenKinds = map[github.Kind][3]string{
 	github.Classic:         {"GitHub classic personal token", "long-lived", adviceTokenOwn},
-	github.FineGrained:     {"GitHub fine-grained personal token", "lasts up to a year, or has no expiry", adviceTokenOwn},
+	github.FineGrained:     {"GitHub fine-grained personal token", "lasts up to a year, or has no expiry", adviceTokenFine},
 	github.OAuth:           {"GitHub OAuth token", "the kind GitHub CLI stores; long-lived", adviceTokenApp},
-	github.AppUser:         {"GitHub App user token", "this kind normally lasts 8 hours", adviceTokenApp},
-	github.AppInstallation: {"GitHub App installation token", "this kind lasts 1 hour", adviceTokenApp},
+	github.AppUser:         {"GitHub App user token", "this kind normally lasts 8 hours", adviceTokenShort},
+	github.AppInstallation: {"GitHub App installation token", "this kind lasts 1 hour", adviceTokenShort},
 	github.Refresh:         {"GitHub refresh token", "this kind lasts 6 months", adviceTokenApp},
 	github.OldStyle:        {"GitHub old-style token", "its lifetime can't be told from the token", adviceTokenOwn},
 	github.Unknown:         {"GitHub token of an unrecognised kind", "its lifetime can't be told from the token", adviceTokenOwn},

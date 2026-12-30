@@ -40,8 +40,8 @@ const (
 // Groups lists the headings in the order they are shown.
 var Groups = []string{GroupAWS, GroupGitHub, GroupSSH}
 
-// MaxShown is how many destinations are listed under one credential before
-// the rest are only counted.
+// MaxShown is how many roles or servers are listed under one credential
+// before the rest are only counted. A "?" doesn't use up a place.
 const MaxShown = 10
 
 // Replaced returns the report built after the names were replaced, with

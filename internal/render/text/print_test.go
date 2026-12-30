@@ -117,9 +117,9 @@ credential_process = /usr/local/bin/get-keys
 		"AWS SSO sign-in (third.awsapps.com)\n     saved in ~/.aws/sso/cache/d.json. Its access token expired 29 December 2026 08:00 UTC, but the refresh token stored beside it may still renew it without the user\n",
 		`profile "base"`+"\n",
 		`can become role Role1 in account 4444…6666 (configured: profile "role-1", ~/.aws/config line 2)`+"\n",
-		// Ten destinations are listed for one credential: five roles, and
-		// what each may do. The other 15 are counted.
-		"└─ can become role Role5 in account 4444…6666 (configured: profile \"role-5\", ~/.aws/config line 14)\n           └─ ?  what it opens: unknown offline\n     and 15 more\n",
+		// Ten roles are listed for one credential, each with its "?". The
+		// key's own "?" is still shown. The other two roles are counted.
+		"        ├─ can become role Role10 in account 4444…6666 (configured: profile \"role-10\", ~/.aws/config line 29)\n        │  └─ ?  what it opens: unknown offline\n        └─ ?  what else it opens: unknown offline\n     and 2 more\n",
 		`can become role Admin in account 1111…3333 (configured: profile "needs-mfa", ~/.aws/config line 38). MFA is set locally; the role may not enforce it`+"\n",
 		// A role reached through another role is listed under it.
 		"        │  ├─ ?  what it opens: unknown offline\n        │  └─ can become role Audit in account 7777…9999 (configured: profile \"second-hop\", ~/.aws/config line 42)\n",
@@ -131,7 +131,7 @@ credential_process = /usr/local/bin/get-keys
 		"     │  └─ can become role Ops in account 7777…9999 (configured: profile \"through-sso\", ~/.aws/config line 51)\n",
 		"     └─ ?  the sign-in may allow more than the config lists\n",
 		"CUT THIS FIRST\n  AWS key AKIA",
-		`, profile "base". Best cut from what we can see: without it, at least 25 of the 38 things above can't be reached.`+"\n  Better: replace the stored key with a short-lived sign-in such as AWS SSO, then revoke the old key in AWS.\n",
+		`, profile "base". Best cut from what we can see: without it, at least 25 of the 38 things above can't be reached.`+"\n  Better: replace it with a sign-in that expires, such as IAM Identity Center (AWS SSO). Then revoke the old key by making it inactive in IAM, which can be undone if something still uses it.\n",
 		"UNKNOWN REACH\n  3 keys have unknown reach and may matter more than this shows: AWS key AKIA",
 		"; AWS SSO sign-in (third.awsapps.com).\n",
 		"NOT USABLE\n",
@@ -143,8 +143,8 @@ credential_process = /usr/local/bin/get-keys
 		"Ignored 1 documentation example or placeholder.\n",
 		"Ignored 1 incomplete AWS key pair. A key ID alone is an identifier, not a secret.\n",
 	)
-	if strings.Contains(out, "Role6") || strings.Contains(out, "Role12") {
-		t.Errorf("more than 10 destinations are listed for one credential")
+	if strings.Contains(out, "Role11") || strings.Contains(out, "Role12") {
+		t.Errorf("more than 10 roles are listed for one credential")
 	}
 	if strings.Contains(strings.ToLower(out), "safe") {
 		t.Errorf("the output must never say the user is safe")
@@ -221,7 +221,7 @@ Host *.fleet.example.com
 		"SSH key ~/.ssh/unused\n",
 		"locked with a passphrase",
 		"└─ ?  what it opens: unknown. No config line that was read names it\n",
-		"CUT THIS FIRST\n  SSH key ~/.ssh/fleet. Best cut from what we can see: without it, 12 of the 20 things above can't be reached.\n  Better: replace it with a key that has a passphrase or is held on a hardware key, then remove the old public key from the servers.\n",
+		"CUT THIS FIRST\n  SSH key ~/.ssh/fleet. Best cut from what we can see: without it, 12 of the 20 things above can't be reached.\n  Better: replace it with a key that has a passphrase or is held on a hardware key, then remove the old public key from every server and account that accepts it.\n",
 		"UNKNOWN REACH\n  4 keys have unknown reach and may matter more than this shows: GitHub OAuth token for ghe.example.com, user work; GitHub classic personal token for github.com, user octo-dev; SSH key ~/.ssh/unused; SSH key ~/.ssh/wild.\n",
 		"~/.ssh/sockets: a folder. Files in it are read only if the SSH config names them\n",
 		"PRIVATE HALF HELD ELSEWHERE\n  agent-host uses ~/.ssh/agent.pub, a public key. The private half is not in a file here: a password manager or ssh-agent may hold it.\n",
@@ -416,7 +416,7 @@ func TestPrintChains(t *testing.T) {
 		"     ├─ opens db through bastion (configured: ~/.ssh/config line 5)\n     └─ opens far through gone (configured: ~/.ssh/config line 8). Not counted: no usable key file on this laptop is set to open gone\n",
 		"     └─ opens bastion (configured: ~/.ssh/config line 2)\n        └─ leads on to db, with SSH key ~/.ssh/db (configured: ~/.ssh/config line 5)\n",
 		// Locked or not, it protects more.
-		"CUT THIS FIRST\n  SSH key ~/.ssh/jump. Best cut from what we can see: without it, 2 of the 2 things above can't be reached.\n  Its passphrase slows an attacker down.",
+		"CUT THIS FIRST\n  SSH key ~/.ssh/jump. Best cut from what we can see: without it, 2 of the 2 things above can't be reached.\n  Its passphrase slows an attacker down, unless an agent on this laptop already holds the key unlocked.",
 	)
 	if strings.Contains(out, "other key") {
 		t.Errorf("a tie is reported where there is none:\n%s", out)

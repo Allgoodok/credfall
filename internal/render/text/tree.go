@@ -12,8 +12,12 @@ type item struct {
 	text string
 	// unsure is true for a guess or an unknown.
 	unsure bool
-	// counts is true when the line is a role, a server or an unknown, and so
-	// counts towards the limit on lines, whether or not it can be reached.
+	// named is true when the line is a role or a server: a thing with a name,
+	// whether or not it can be reached. Only these are held to the limit on
+	// lines. A "?" is shown whenever the line above it is.
+	named bool
+	// counts is true for a named line that is the first to show its thing.
+	// It uses up one place of the limit, and is counted when left out.
 	counts bool
 	// blocked is the step to a server that can't be reached, and nil for
 	// every other line. Why it can't is worked out only for lines that are
@@ -58,9 +62,9 @@ func lastNeed(e graph.Edge) graph.NodeID {
 	return e.Needs[len(e.Needs)-1]
 }
 
-// of returns the tree for one credential, and how many roles, servers and
-// unknowns were left out because the list was long enough: all of them, and
-// those of them that can't be reached and so aren't counted.
+// of returns the tree for one credential, and how many roles and servers
+// were left out because the list was long enough: all of them, and those of
+// them that can't be reached and so aren't counted.
 //
 // A host behind a jump host is shown under the jump host when this credential
 // opens the jump host too. Each node is laid out once: a second way to it is
@@ -213,7 +217,9 @@ func (t *tree) blocker(e graph.Edge) string {
 // item words one edge.
 func (t *tree) item(e graph.Edge, own bool) *item {
 	to := t.nodes[e.To]
-	it := &item{counts: to.Type.Destination()}
+	it := &item{}
+	it.named = to.Type.Destination() && to.Type != graph.Unknown
+	it.counts = it.named
 	if to.Type == graph.Unknown {
 		it.text, it.unsure = "?  "+e.Label, true
 		return it
@@ -238,13 +244,13 @@ func (t *tree) item(e graph.Edge, own bool) *item {
 	return it
 }
 
-// prune keeps the lines up to the limit and counts the roles, servers and
-// unknowns that are dropped. Patterns come first in every list, so they are
-// never among the dropped.
+// prune keeps the roles and servers up to the limit and counts the ones
+// that are dropped. What hangs under a dropped line goes with it. Every
+// other line is kept: a "?" under a line that is shown, and a pattern.
 func prune(items []*item, left, more, moreBlocked *int) []*item {
 	var kept []*item
 	for _, it := range items {
-		if *left == 0 {
+		if it.named && *left == 0 {
 			count(it, more, moreBlocked)
 			continue
 		}

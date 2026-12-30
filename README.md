@@ -65,7 +65,7 @@ SSH
 
 CUT THIS FIRST
   AWS key AKIA…RUVA, profile "ci". Best cut from what we can see: without it, at least 7 of the 12 things above can't be reached.
-  Better: replace the stored key with a short-lived sign-in such as AWS SSO, then revoke the old key in AWS.
+  Better: replace it with a sign-in that expires, such as IAM Identity Center (AWS SSO). Then revoke the old key by making it inactive in IAM, which can be undone if something still uses it.
 
 UNKNOWN REACH
   1 key has unknown reach and may matter more than this shows: GitHub classic personal token for github.com, user acme-dev.
@@ -124,9 +124,9 @@ Under each credential is the chain of what it opens. Each step says how it is kn
 | `may still renew it without the user` | An AWS sign-in has expired, and a refresh token is stored beside it. It still counts. Whether AWS still accepts that token can't be seen offline. |
 | `[hidden: shaped like a secret]` | A profile, user or host name looked like a token or key, so it isn't shown. People paste secrets into the wrong field. |
 | `(shown above)` | A second way to something already listed under this credential. |
-| `and 15 more` | Ten roles, servers and `?` are listed under one credential. The rest are counted all the same. Servers that can't be reached are listed last, and the line says how many of the rest are those. A `Host` pattern is always listed. |
+| `and 2 more` | Ten roles or servers are listed under one credential, each with its `?`. The line counts the roles and servers left out. They and their `?` are counted in the totals all the same (`TestPrintAWS`). Servers that can't be reached are listed last, and the line says how many of the rest are those. A `Host` pattern is always listed. |
 
-**`Cut this first`** names the best cut. Each credential is taken away in turn, and the things that can no longer be reached are counted. The credential that protects the most is named, with one fixed sentence of advice. There is no score. Ties go to the credential whose links are more certain, then to one with no passphrase, then by name, and the output says when there was a tie. `No single cut` appears instead when every thing is opened by more than one key.
+**`Cut this first`** names the best cut. Each credential is taken away in turn, and the things that can no longer be reached are counted. The credential that protects the most is named, with fixed advice for its kind. The advice says how the old credential ends, never says to delete anything and gives no command (`TestAdviceWording`). There is no score. Ties go to the credential whose links are more certain, then to one with no passphrase, then by name, and the output says when there was a tie. `No single cut` appears instead when every thing is opened by more than one key.
 
 **`Removing this alone doesn't help`** appears under a credential when everything it opens is also opened by other credentials.
 

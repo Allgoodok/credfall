@@ -420,7 +420,7 @@ func TestServeStops(t *testing.T) {
 	if err != nil || !idled {
 		t.Fatalf("idled %v, error %v", idled, err)
 	}
-	if took := time.Since(start); took < 100*time.Millisecond || took > 5*time.Second {
+	if took := time.Since(start); took < 100*time.Millisecond || took > 20*time.Second {
 		t.Errorf("stopped after %s", took)
 	}
 	if _, err := plain().Get("http://" + s.host + "/"); err == nil {

@@ -393,7 +393,8 @@ func TestHostsFileBombIsStopped(t *testing.T) {
 
 	start := time.Now()
 	res, problems := find(t, h, nil)
-	if took := time.Since(start); took > 5*time.Second {
+	// Far above what it takes, for the race detector on a busy machine.
+	if took := time.Since(start); took > 30*time.Second {
 		t.Errorf("the scan took %s", took)
 	}
 	if len(res.Keychain) > maxLogins || len(problems) != 1 || !strings.Contains(problems[0].Reason, "more than 2,000 logins") {

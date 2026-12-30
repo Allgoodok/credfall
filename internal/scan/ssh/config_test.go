@@ -762,7 +762,8 @@ func TestLongNamesFinishQuickly(t *testing.T) {
 	h.Write(".ssh/config", []byte("Host "+strings.Repeat("a", 600000)+" short\nHost "+strings.Repeat("*a", 150000)+"b\n  User me\n"))
 	start := time.Now()
 	res, problems := find(t, h)
-	if took := time.Since(start); took > 5*time.Second {
+	// Far above what it takes, for the race detector on a busy machine.
+	if took := time.Since(start); took > 30*time.Second {
 		t.Errorf("the scan took %s", took)
 	}
 	check(t, h, res, "short []")

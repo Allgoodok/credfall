@@ -126,10 +126,13 @@ func TestLongChains(t *testing.T) {
 		t.Errorf("problems: %v", problems)
 	}
 
-	// The longest chain that fits in 10,000 lines.
+	// The longest chain that fits in 10,000 lines. It takes a tenth of a
+	// second. The limit is far above that, because the race detector on a
+	// busy machine has taken five seconds: it is there to catch a scan
+	// that stalls, which takes minutes.
 	start := time.Now()
 	find(t, build(3300), nil)
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > 30*time.Second {
 		t.Errorf("a chain of 3,300 profiles took %s", took)
 	}
 }
